@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenCV Studio</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="menubar">
+    <span class="brand">OpenCV Studio</span>
+    <nav id="menus">
+      <div class="menu" data-menu="File">
+        <button class="menu-title">File</button>
+        <div class="menu-items">
+          <button data-action="open">Open image…<kbd>Ctrl+O</kbd></button>
+          <button data-action="save">Save result as PNG<kbd>Ctrl+S</kbd></button>
+          <hr>
+          <button data-action="close">Close image</button>
+          <button data-action="close-all">Close all images</button>
+          <hr>
+          <button data-action="copy-code">Copy code</button>
+          <button data-action="download-code">Download code (.py)</button>
+        </div>
+      </div>
+      <div class="menu" data-menu="Edit">
+        <button class="menu-title">Edit</button>
+        <div class="menu-items">
+          <button data-action="undo">Undo last step<kbd>Ctrl+Z</kbd></button>
+          <button data-action="delete-step">Delete selected step<kbd>Del</kbd></button>
+          <button data-action="clear-steps">Remove all steps</button>
+        </div>
+      </div>
+      <!-- Operation menus (Image, Color, Filter, ...) are inserted here from the server. -->
+      <div class="menu" data-menu="View" id="view-menu">
+        <button class="menu-title">View</button>
+        <div class="menu-items">
+          <button data-action="fit">Fit to window<kbd>0</kbd></button>
+          <button data-action="actual">Actual size (100%)<kbd>1</kbd></button>
+          <button data-action="zoom-in">Zoom in<kbd>+</kbd></button>
+          <button data-action="zoom-out">Zoom out<kbd>−</kbd></button>
+        </div>
+      </div>
+      <div class="menu" data-menu="Help">
+        <button class="menu-title">Help</button>
+        <div class="menu-items">
+          <button data-action="docs">Documentation for the selected step</button>
+          <button data-action="shortcuts">Keyboard shortcuts</button>
+          <button data-action="about">About OpenCV Studio</button>
+        </div>
+      </div>
+    </nav>
+    <span class="spacer"></span>
+    <span id="cv-version" class="muted"></span>
+  </header>
+
+  <main class="workspace">
+    <section class="canvas-area">
+      <div class="canvas-head">
+        <div id="tabs" class="tabs" role="tablist"></div>
+        <button id="compare" class="compare" title="Hold to see the input of the selected step"
+                hidden>Hold to compare</button>
+      </div>
+      <div id="viewport" class="viewport">
+        <div id="empty" class="empty">
+          <p class="empty-title">Open an image to start</p>
+          <p class="muted">Use File → Open image…, press Ctrl+O, or drop image files here.</p>
+          <button id="empty-open" class="primary">Open image</button>
+        </div>
+        <div class="stage"><canvas id="canvas" hidden></canvas></div>
+        <div id="toast" class="toast" role="alert" hidden></div>
+        <div id="viewing" class="viewing" hidden></div>
+      </div>
+    </section>
+
+    <aside class="sidebar">
+      <section class="panel">
+        <h2>History</h2>
+        <ol id="history" class="history"></ol>
+        <p id="history-hint" class="muted small">Choose an operation from the menus. It is
+          applied to the selected step.</p>
+      </section>
+      <section class="panel">
+        <h2 id="params-title">Parameters</h2>
+        <div id="params"><p class="muted">Open an image to begin.</p></div>
+      </section>
+      <section class="panel">
+        <h2>Result</h2>
+        <dl id="info" class="info"><dd class="muted">No image open.</dd></dl>
+      </section>
+    </aside>
+
+    <section class="code-area">
+      <div class="code-head">
+        <h2>Python code</h2>
+        <label class="muted">Display with
+          <select id="display-mode">
+            <option value="imshow">cv2.imshow (desktop)</option>
+            <option value="matplotlib">matplotlib (notebook)</option>
+          </select>
+        </label>
+        <span class="spacer"></span>
+        <button data-action="copy-code">Copy</button>
+        <button data-action="download-code">Download .py</button>
+      </div>
+      <pre id="code" class="code"></pre>
+    </section>
+  </main>
+
+  <footer class="statusbar">
+    <span id="status-pos"></span>
+    <span id="status-val"></span>
+    <span class="spacer"></span>
+    <span id="status-msg"></span>
+    <span id="status-zoom"></span>
+  </footer>
+
+  <dialog id="about">
+    <h2>About OpenCV Studio</h2>
+    <p>Apply OpenCV functions through menus, adjust their parameters, and see the
+       equivalent Python code as you work.</p>
+    <p class="muted">Version 0.3 — open source (Apache 2.0).</p>
+    <form method="dialog"><button class="primary">Close</button></form>
+  </dialog>
+
+  <dialog id="functions" class="fn-dialog">
+    <div class="fn-dialog-head">
+      <h2>All OpenCV functions</h2>
+      <span id="fn-count" class="muted small"></span>
+      <span class="spacer"></span>
+      <form method="dialog"><button aria-label="Close">×</button></form>
+    </div>
+    <input id="fn-search" type="search" placeholder="Search by name or description, e.g. blur, contour, warp"
+           autocomplete="off" spellcheck="false">
+    <label class="muted small fn-filter"><input id="fn-image-only" type="checkbox" checked>
+      Only functions that take an image</label>
+    <ol id="fn-results" class="fn-results"></ol>
+    <p class="muted small">The function is added after the selected step. Type its arguments as
+      Python values in the Parameters panel.</p>
+  </dialog>
+
+  <dialog id="shortcuts">
+    <h2>Keyboard shortcuts</h2>
+    <dl class="info">
+      <dt>Ctrl+O</dt><dd>Open image</dd>
+      <dt>Ctrl+S</dt><dd>Save the selected result as PNG</dd>
+      <dt>Ctrl+K</dt><dd>Search all OpenCV functions</dd>
+      <dt>Ctrl+Z</dt><dd>Undo the last step</dd>
+      <dt>Delete</dt><dd>Delete the selected step</dd>
+      <dt>↑ / ↓</dt><dd>Select the previous / next step</dd>
+      <dt>Hold Space</dt><dd>Compare with the input of the selected step</dd>
+      <dt>0 / 1</dt><dd>Fit to window / actual size</dd>
+      <dt>+ / −</dt><dd>Zoom in / out</dd>
+    </dl>
+    <form method="dialog"><button class="primary">Close</button></form>
+  </dialog>
+
+  <input id="file-input" type="file"
+         accept="image/*,.tif,.tiff,.webp,.bmp,.pgm,.ppm,.pbm,.exr,.hdr,.jp2" multiple hidden>
+  <script src="/static/app.js"></script>
+</body>
+</html>

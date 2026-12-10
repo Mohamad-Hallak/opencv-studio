@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "opencv-studio"
+version = "0.3.0"
+description = "Apply OpenCV functions through menus in your browser and see the equivalent Python code."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Mohamad Hallak" }]
+dependencies = ["opencv-python-headless>=4.5", "numpy"]
+keywords = ["opencv", "computer vision", "image processing", "education", "gui"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Image Processing",
+  "Intended Audience :: Education",
+  "Intended Audience :: Science/Research",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+opencv-studio = "opencv_studio.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/Mohamad-Hallak/opencv-studio"
+
+[tool.setuptools]
+packages = ["opencv_studio", "opencv_studio.operations"]
+
+[tool.setuptools.package-data]
+opencv_studio = ["static/*"]
