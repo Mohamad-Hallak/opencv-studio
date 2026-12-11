@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/visioncanvas-logo-on-dark.svg">
+    <img alt="VisionCanvas" src="docs/brand/visioncanvas-logo-on-light.svg" width="420">
+  </picture>
+</p>
+
 # VisionCanvas
 
 **Apply OpenCV functions through menus, adjust their parameters, and see the equivalent Python code.**
@@ -259,6 +266,15 @@ MIT License (see `visioncanvas/static/ICONS-LICENSE.txt`). Code editor:
 `visioncanvas/static/EDITOR-LICENSES.txt`). Face model: YuNet from
 the [OpenCV model zoo](https://github.com/opencv/opencv_zoo), MIT License (see
 `visioncanvas/models/LICENSE-yunet.txt`).
+
+## Logo
+
+The logo is a 3×3 Gaussian kernel whose weights fade from the centre outward,
+with a lens at the centre. The files are in `docs/brand/` (SVG and PNG, for dark
+and light backgrounds). Colours: `#4c8dff`, `#2f5fb8`, `#24406f`, `#0f1a30`;
+wordmark set in Inter (converted to outlines). The code is Apache 2.0, but the
+VisionCanvas name and logo identify this project: please don't use them for a
+different product.
 
 ## Trademark notice
 

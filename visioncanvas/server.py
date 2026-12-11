@@ -148,6 +148,8 @@ class StudioHandler(BaseHTTPRequestHandler):
     def _get(self, parts):
         if not parts:
             return self._static("index.html")
+        if parts == ["favicon.ico"]:
+            return self._static("favicon.ico")
         if parts[0] == "static" and len(parts) >= 2:
             return self._static("/".join(parts[1:]))
         if parts == ["api", "operations"]:
@@ -312,7 +314,7 @@ class StudioHandler(BaseHTTPRequestHandler):
         body = path.read_bytes()
         if path.name == "index.html":
             body = body.replace(b"{{STUDIO_TOKEN}}", self.token.encode())
-        return self._send(200, body, ctype, cache=path.suffix == ".svg")
+        return self._send(200, body, ctype, cache=path.suffix in (".svg", ".ico"))
 
 
 def _free_port(preferred: int, host: str) -> int:

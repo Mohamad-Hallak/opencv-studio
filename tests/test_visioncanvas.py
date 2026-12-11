@@ -353,6 +353,11 @@ def test_http_api(color_png):
         assert len(state["images"][0]["steps"]) == 1
 
         assert b"VisionCanvas" in urllib.request.urlopen(f"{base}/").read()
+        # the logo and the browser-tab icon are served without the token
+        logo = urllib.request.urlopen(f"{base}/static/logo.svg")
+        assert logo.headers["Content-Type"] == "image/svg+xml" and b"<svg" in logo.read()
+        ico = urllib.request.urlopen(f"{base}/favicon.ico").read()
+        assert ico[:4] == b"\x00\x00\x01\x00"     # ICO header
     finally:
         server.shutdown()
 
