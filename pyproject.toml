@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "opencv-studio"
-version = "0.4.0"
+version = "0.4.1"
 description = "Apply OpenCV functions through menus in your browser and see the equivalent Python code."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -33,4 +33,4 @@ Homepage = "https://github.com/Mohamad-Hallak/opencv-studio"
 packages = ["opencv_studio", "opencv_studio.operations"]
 
 [tool.setuptools.package-data]
-opencv_studio = ["static/*"]
+opencv_studio = ["static/*", "models/*"]

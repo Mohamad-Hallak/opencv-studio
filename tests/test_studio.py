@@ -116,6 +116,13 @@ STEP_OPS = [op_id for op_id in OPERATIONS if op_id not in ("imread", "call")]
 
 @pytest.mark.parametrize("op_id", STEP_OPS)
 def test_generated_code_reproduces_every_operation(op_id, color_png, tmp_path):
+    from opencv_studio.operations import detect
+    if op_id == "faces" and not detect.HAAR_AVAILABLE:
+        s = Session()
+        doc = s.add("photo.png", color_png)
+        with pytest.raises(OpError, match="opencv-contrib-python"):
+            s.add_step(doc.id, "faces")
+        return
     session, doc, step = build_pipeline(Session(), color_png, op_id)
     op = OPERATIONS[op_id]
     rng = random.Random(op_id)
@@ -242,11 +249,15 @@ def test_channel_names_follow_the_colour_space(color_png):
     assert blur.channel_names == ["H", "S", "V"]
 
 
-def test_face_detection_on_grayscale_input(color_png, tmp_path):
+@pytest.mark.parametrize("op_id", ["faces", "faces_yunet"])
+def test_face_detection_on_grayscale_input(op_id, color_png, tmp_path):
+    from opencv_studio.operations import detect
+    if op_id == "faces" and not detect.HAAR_AVAILABLE:
+        pytest.skip("this OpenCV has no Haar cascades")
     s = Session()
     doc = s.add("test image.png", color_png)
     s.add_step(doc.id, "cvtcolor", {"code": "COLOR_BGR2GRAY"})
-    faces = s.add_step(doc.id, "faces")
+    faces = s.add_step(doc.id, op_id)
     assert faces.output.ndim == 3
     ns, code, _ = run_generated(s, tmp_path, color_png)
     assert "COLOR_GRAY2BGR" in code

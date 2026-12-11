@@ -36,7 +36,7 @@ RESERVED = {
     "soft", "table", "hist", "pts", "colour", "i", "c", "box", "cx", "cy", "r", "approx",
     "hull", "n", "labels", "stats", "centroids", "response", "detector", "keypoints",
     "circles", "dist", "data", "points", "qr", "src_pts", "dst_pts", "mask", "gamma",
-    "sketch_gray", "sketch_color", "tx", "ty", "area", "keep",
+    "sketch_gray", "sketch_color", "tx", "ty", "area", "keep", "model", "bgr", "f", "px", "py",
 }
 
 _versions = itertools.count(1)

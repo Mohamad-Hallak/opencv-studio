@@ -1,7 +1,9 @@
 """Edges and Detect menus: gradients, edges, contours, lines, corners, faces."""
 
 import os
+import sys
 from functools import lru_cache
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -268,7 +270,10 @@ CORNERS = Operation(
     channel_names=lambda p: ["B", "G", "R"],
 )
 
-_MODELS = {
+# ----------------------------------------------------------------- faces
+# Haar cascades (Viola-Jones). OpenCV 5 removed them from the standard
+# opencv-python package; they are still in opencv-contrib-python and in OpenCV 4.
+_ALL_MODELS = {
     "haarcascade_frontalface_default.xml": "Faces (frontal)",
     "haarcascade_frontalface_alt2.xml": "Faces (frontal, alternative)",
     "haarcascade_profileface.xml": "Faces (profile)",
@@ -279,13 +284,34 @@ _MODELS = {
     "haarcascade_frontalcatface.xml": "Cat faces",
     "haarcascade_russian_plate_number.xml": "Licence plates (Russian)",
 }
-_MODELS = {k: v for k, v in _MODELS.items()
-           if os.path.exists(os.path.join(cv2.data.haarcascades, k))}
+
+
+def _cascade_folder():
+    """(folder, Python expression for the folder) where the cascade files are, or None."""
+    data = getattr(cv2, "data", None)
+    if data is not None and os.path.isfile(os.path.join(data.haarcascades, next(iter(_ALL_MODELS)))):
+        return data.haarcascades, "cv2.data.haarcascades"
+    # conda installs keep them elsewhere
+    for folder in (os.path.join(sys.prefix, "Library", "etc", "haarcascades"),
+                   os.path.join(sys.prefix, "share", "opencv4", "haarcascades"),
+                   os.path.join(sys.prefix, "Library", "share", "opencv4", "haarcascades")):
+        if os.path.isfile(os.path.join(folder, next(iter(_ALL_MODELS)))):
+            return folder + os.sep, repr(folder + os.sep)
+    return None
+
+
+_FOLDER = _cascade_folder()
+HAAR_AVAILABLE = hasattr(cv2, "CascadeClassifier") and _FOLDER is not None
+_MODELS = ({k: v for k, v in _ALL_MODELS.items() if os.path.isfile(os.path.join(_FOLDER[0], k))}
+           if HAAR_AVAILABLE else dict(_ALL_MODELS))
+HAAR_MISSING = (f"Haar cascades are not part of your OpenCV ({cv2.__version__}): OpenCV 5 moved "
+                f"them to the opencv-contrib-python package. Use Detect → Detect faces (YuNet) "
+                f"instead, or install opencv-contrib-python (see the README).")
 
 
 @lru_cache(maxsize=16)
 def _cascade(model):
-    cascade = cv2.CascadeClassifier(cv2.data.haarcascades + model)
+    cascade = cv2.CascadeClassifier(_FOLDER[0] + model)
     if cascade.empty():
         raise OpError("The detection model (Haar cascade) could not be loaded.")
     return cascade
@@ -304,8 +330,9 @@ def _faces(img, model, scaleFactor, minNeighbors, minSize):
 def _faces_code(s, d, p, i):
     copy = (f"{d} = cv2.cvtColor({s}, cv2.COLOR_GRAY2BGR)" if i["channels"] == 1
             else f"{d} = {s}.copy()")
+    folder = _FOLDER[1] if _FOLDER else "cv2.data.haarcascades"
     return (
-        f'cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "{p["model"]}")\n'
+        f'cascade = cv2.CascadeClassifier({folder} + "{p["model"]}")\n'
         f"objects = cascade.detectMultiScale({s}, scaleFactor={num(p['scaleFactor'])}, "
         f"minNeighbors={p['minNeighbors']},\n"
         f"                                   minSize=({p['minSize']}, {p['minSize']}))\n"
@@ -315,13 +342,20 @@ def _faces_code(s, d, p, i):
         f"    cv2.rectangle({d}, (int(x), int(y)), (int(x + w), int(y + h)), (0, 255, 0), 2)")
 
 
+def _check_haar(img, p):
+    if not HAAR_AVAILABLE:
+        raise OpError(HAAR_MISSING)
+    require_channels(img, (1, 3), "Object detection")
+    require_uint8(img, "Object detection")
+
+
 FACES = Operation(
     id="faces", title="Detect faces, eyes, people (Haar cascade)", menu="Detect",
-    function="cv2.CascadeClassifier", doc_url=DOC_CASCADE, separator=True,
-    summary="Classic Viola–Jones detectors shipped with OpenCV. Draws a green box around "
-            "each object found.",
+    function="cv2.CascadeClassifier", doc_url=DOC_CASCADE,
+    summary="Classic Viola–Jones detectors (2001). Draws a green box around each object "
+            "found. Not included in the standard OpenCV 5 package.",
     params=[
-        Param("model", "Detect", "choice", "haarcascade_frontalface_default.xml",
+        Param("model", "Detect", "choice", next(iter(_MODELS)),
               choices=[Choice(k, v) for k, v in _MODELS.items()]),
         Param("scaleFactor", "Scale factor", "float", 1.1, min=1.01, max=2, step=0.01,
               help="How much the image is shrunk at each search scale. Smaller values "
@@ -333,8 +367,81 @@ FACES = Operation(
     code=_faces_code,
     run=_faces,
     out_name="detected",
-    needs=lambda img, p: (require_channels(img, (1, 3), "Object detection"),
-                          require_uint8(img, "Object detection")),
+    needs=_check_haar,
+)
+
+# YuNet: a small neural-network face detector built into OpenCV (cv2.FaceDetectorYN,
+# OpenCV >= 4.5.4, also in the standard OpenCV 5 package). Model from the OpenCV
+# model zoo (MIT licence), bundled in opencv_studio/models.
+YUNET_MODEL = Path(__file__).resolve().parent.parent / "models" / "face_detection_yunet_2023mar.onnx"
+YUNET_URL = "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet"
+
+
+def _yunet(img, score_threshold, nms_threshold, landmarks):
+    bgr = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR) if channels(img) == 1 else img
+    detector = cv2.FaceDetectorYN.create(str(YUNET_MODEL), "", (bgr.shape[1], bgr.shape[0]),
+                                         score_threshold, nms_threshold, 5000)
+    _, faces = detector.detect(bgr)
+    out = bgr.copy()
+    if faces is not None:
+        for f in faces:
+            x, y, w, h = map(int, f[:4])
+            cv2.rectangle(out, (x, y), (x + w, y + h), (0, 255, 0), 2)
+            if landmarks:
+                for px, py in f[4:14].reshape(5, 2):
+                    cv2.circle(out, (int(px), int(py)), 3, (0, 0, 255), -1)
+    return out, {"Faces found": 0 if faces is None else len(faces)}
+
+
+def _yunet_code(s, d, p, i):
+    src = s
+    lines = [f"model = {str(YUNET_MODEL)!r}  # from {YUNET_URL}"]
+    if i["channels"] == 1:
+        lines.append(f"bgr = cv2.cvtColor({s}, cv2.COLOR_GRAY2BGR)  # YuNet needs 3 channels")
+        src = "bgr"
+    lines += [
+        f"detector = cv2.FaceDetectorYN.create(model, \"\", ({src}.shape[1], {src}.shape[0]),",
+        f"                                     {num(p['score_threshold'])}, "
+        f"{num(p['nms_threshold'])}, 5000)",
+        f"_, faces = detector.detect({src})  # one row per face: x, y, w, h, 5 landmarks, score",
+        f'print(0 if faces is None else len(faces), "faces found")',
+        f"{d} = {src}.copy()",
+        "if faces is not None:",
+        "    for f in faces:",
+        "        x, y, w, h = map(int, f[:4])",
+        f"        cv2.rectangle({d}, (x, y), (x + w, y + h), (0, 255, 0), 2)",
+    ]
+    if p["landmarks"]:
+        lines += ["        for px, py in f[4:14].reshape(5, 2):  # eyes, nose tip, mouth corners",
+                  f"            cv2.circle({d}, (int(px), int(py)), 3, (0, 0, 255), -1)"]
+    return "\n".join(lines)
+
+
+def _check_yunet(img, p):
+    if not hasattr(cv2, "FaceDetectorYN"):
+        raise OpError(f"YuNet needs OpenCV 4.5.4 or newer (you have {cv2.__version__}).")
+    if not YUNET_MODEL.is_file():
+        raise OpError(f"The YuNet model file is missing: {YUNET_MODEL}")
+    require_channels(img, (1, 3), "Face detection")
+    require_uint8(img, "Face detection")
+
+
+YUNET = Operation(
+    id="faces_yunet", title="Detect faces (YuNet, neural network)", menu="Detect",
+    function="cv2.FaceDetectorYN", doc_url="https://docs.opencv.org/4.x/df/d20/classcv_1_1FaceDetectorYN.html",
+    separator=True,
+    summary="A small, fast neural network built into OpenCV. Finds faces in many poses and "
+            "marks eyes, nose and mouth corners. More accurate than Haar cascades.",
+    params=[
+        Param("score_threshold", "Confidence threshold", "float", 0.9, min=0.1, max=0.99,
+              step=0.01, help="Faces with a lower confidence score are ignored."),
+        Param("nms_threshold", "Overlap threshold (NMS)", "float", 0.3, min=0.05, max=0.9,
+              step=0.05, help="Overlapping boxes above this overlap are merged."),
+        Param("landmarks", "Show landmarks", "bool", True),
+    ],
+    code=_yunet_code, run=_yunet, out_name="faces_img",
+    needs=_check_yunet,
+    channel_names=lambda p: ["B", "G", "R"],
 )
 
 
@@ -578,4 +685,4 @@ QR = Operation(
 )
 
 OPERATIONS = [CANNY, SOBEL, SCHARR, LAPLACIAN, CONTOURS, CONTOUR_SHAPES, COMPONENTS,
-              HOUGH_LINES, HOUGH_CIRCLES, CORNERS, HARRIS, KEYPOINTS, FACES, QR]
+              HOUGH_LINES, HOUGH_CIRCLES, CORNERS, HARRIS, KEYPOINTS, YUNET, FACES, QR]

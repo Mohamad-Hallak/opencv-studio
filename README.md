@@ -65,7 +65,7 @@ the exact Python code that produces it.
 | **Threshold** | Threshold (manual, Otsu, Triangle) · Adaptive threshold · Colour range mask (`inRange`) |
 | **Morphology** | Erode · Dilate · Opening, closing, gradient, top hat, black hat · Distance transform |
 | **Edges** | Canny · Sobel · Scharr · Laplacian |
-| **Detect** | Find contours · Shapes around contours (bounding boxes, rotated rectangles, circles, hulls, polygons) · Connected components · Lines and circles (Hough) · Corners (Shi-Tomasi, Harris) · Keypoints (ORB, SIFT, ...) · Faces, eyes, bodies (Haar cascades) · QR codes |
+| **Detect** | Find contours · Shapes around contours (bounding boxes, rotated rectangles, circles, hulls, polygons) · Connected components · Lines and circles (Hough) · Corners (Shi-Tomasi, Harris) · Keypoints (ORB, SIFT, ...) · Faces with landmarks (YuNet) · Faces, eyes, bodies (Haar cascades) · QR codes |
 | **Combine** | Blend · Add or subtract · Absolute difference · Bitwise AND/OR/XOR · Apply mask · Inpaint · Template matching |
 | **Draw** | Rectangle · Circle · Line or arrow · Text |
 | **Functions** | Any other OpenCV function · Python code step · Custom functions |
@@ -93,9 +93,20 @@ opencv_studio.launch()
 
 In **Google Colab**, `launch()` shows the studio inside the notebook (experimental).
 
-Works with OpenCV 4.x and 5.x. To get the extra modules (`ximgproc`, `xphoto`,
-...) in the function search, install `opencv-contrib-python` instead of
-`opencv-python`.
+Works with OpenCV 4.x and 5.x.
+
+**OpenCV 5 note.** The standard OpenCV 5 package (`opencv-python`) no longer
+includes the Haar cascade detectors (faces, eyes, bodies) or the AKAZE and BRISK
+keypoint detectors; they moved to `opencv-contrib-python`. Face detection still
+works out of the box with *Detect → Detect faces (YuNet)*, a neural-network
+detector built into OpenCV whose model is bundled with the studio. To get the
+Haar cascades and the extra modules (`ximgproc`, `xphoto`, ...), replace the
+standard package with the contrib one (never install both):
+
+```bash
+pip uninstall opencv-python opencv-python-headless
+pip install opencv-contrib-python-headless
+```
 
 ## Keyboard shortcuts
 
@@ -235,4 +246,6 @@ pytest
 ## License
 
 Apache License 2.0 (see `LICENSE`). Icons: [Tabler Icons](https://tabler.io/icons),
-MIT License (see `opencv_studio/static/ICONS-LICENSE.txt`).
+MIT License (see `opencv_studio/static/ICONS-LICENSE.txt`). Face model: YuNet from
+the [OpenCV model zoo](https://github.com/opencv/opencv_zoo), MIT License (see
+`opencv_studio/models/LICENSE-yunet.txt`).

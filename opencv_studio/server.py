@@ -347,6 +347,10 @@ def launch(port: int = 8765, host: str = "127.0.0.1",
     Returns the server object when not blocking.
     """
     pycode.SETTINGS["allow_code"] = allow_code
+    try:
+        cv2.setLogLevel(2)  # only OpenCV errors in the console, not its warnings
+    except (AttributeError, cv2.error):
+        pass
     colab = _in_colab()
     if block is None:
         block = not colab

@@ -24,7 +24,7 @@ OPERATION_ICONS = {
     "canny": "line-dashed", "sobel": "chart-line", "scharr": "trending-up", "laplacian": "wave-square",
     "contours": "polygon", "contour_shapes": "box-model-2", "connected_components": "components",
     "hough_lines": "line", "hough_circles": "circle-dashed", "corners": "border-corners",
-    "harris": "point", "keypoints": "target", "faces": "face-id", "qr_code": "qrcode",
+    "harris": "point", "keypoints": "target", "faces": "user-scan", "faces_yunet": "face-id", "qr_code": "qrcode",
     "blend": "layers-intersect-2", "add_subtract": "plus-minus", "absdiff": "arrows-diff",
     "bitwise": "logic-and", "apply_mask": "mask", "inpaint": "eraser", "template_match": "search",
     "draw_rectangle": "rectangle", "draw_circle": "circle", "draw_line": "arrow-up-right",
