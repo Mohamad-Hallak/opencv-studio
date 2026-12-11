@@ -1,4 +1,4 @@
-// The Python code panel of OpenCV Studio: a CodeMirror 6 editor in which only the
+// The Python code panel of VisionCanvas: a CodeMirror 6 editor in which only the
 // bodies of the steps can be edited. Build with:  npm install && npm run build
 //
 // window.StudioEditor.create(parent, { onCommit, onCursorStep, onDirty }) returns

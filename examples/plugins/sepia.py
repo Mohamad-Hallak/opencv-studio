@@ -1,4 +1,4 @@
-"""My custom functions for OpenCV Studio.
+"""My custom functions for VisionCanvas.
 
 Every function decorated with @custom_operation appears in the menu given by
 `menu`. It receives the input image (a NumPy array) and one keyword argument
@@ -12,7 +12,7 @@ and "image" (a second image).
 import cv2
 import numpy as np
 
-from opencv_studio import Choice, Param, custom_operation
+from visioncanvas import Choice, Param, custom_operation
 
 
 @custom_operation(

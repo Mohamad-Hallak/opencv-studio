@@ -3,8 +3,8 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "opencv-studio"
-version = "0.5.0"
+name = "visioncanvas"
+version = "0.6.0"
 description = "Apply OpenCV functions through menus in your browser and see the equivalent Python code."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -24,13 +24,13 @@ classifiers = [
 dev = ["pytest"]
 
 [project.scripts]
-opencv-studio = "opencv_studio.__main__:main"
+visioncanvas = "visioncanvas.__main__:main"
 
 [project.urls]
-Homepage = "https://github.com/Mohamad-Hallak/opencv-studio"
+Homepage = "https://github.com/Mohamad-Hallak/visioncanvas"
 
 [tool.setuptools]
-packages = ["opencv_studio", "opencv_studio.operations"]
+packages = ["visioncanvas", "visioncanvas.operations"]
 
 [tool.setuptools.package-data]
-opencv_studio = ["static/*", "models/*"]
+visioncanvas = ["static/*", "models/*"]

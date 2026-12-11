@@ -1,6 +1,6 @@
 "use strict";
 
-/* OpenCV Studio — browser interface.
+/* VisionCanvas — browser interface.
  *
  * The browser only displays things. All image processing happens in Python;
  * this file sends user actions to the JSON API (see server.py) and renders the
@@ -235,7 +235,7 @@ function download(url, filename) {
 
 function downloadCode() {
   const url = URL.createObjectURL(new Blob([state.code], { type: "text/x-python" }));
-  download(url, "opencv_studio_code.py");
+  download(url, "visioncanvas_code.py");
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
@@ -362,7 +362,7 @@ async function doSave() {
     name = `${st.var}.${f.ext}`;
   } else {
     url = `/api/save-all?format=${f.ext}${quality}&scope=${saveScope}&image=${im.id}`;
-    name = saveScope === "steps" ? `${im.var}_steps.zip` : "opencv_studio_results.zip";
+    name = saveScope === "steps" ? `${im.var}_steps.zip` : "visioncanvas_results.zip";
   }
   saveSetting("save-format", f.ext);
   if (f.option) saveSetting(`quality-${f.ext}`, $("save-quality").value);
@@ -1603,6 +1603,6 @@ displaySel.addEventListener("change", () => {
     setOperations(await res.json());
     await refresh();
   } catch (err) {
-    showError(`Could not reach the OpenCV Studio server: ${err.message}`);
+    showError(`Could not reach the VisionCanvas server: ${err.message}`);
   }
 })();

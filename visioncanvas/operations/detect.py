@@ -372,7 +372,7 @@ FACES = Operation(
 
 # YuNet: a small neural-network face detector built into OpenCV (cv2.FaceDetectorYN,
 # OpenCV >= 4.5.4, also in the standard OpenCV 5 package). Model from the OpenCV
-# model zoo (MIT licence), bundled in opencv_studio/models.
+# model zoo (MIT licence), bundled in visioncanvas/models.
 YUNET_MODEL = Path(__file__).resolve().parent.parent / "models" / "face_detection_yunet_2023mar.onnx"
 YUNET_URL = "https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet"
 

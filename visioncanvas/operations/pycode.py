@@ -7,7 +7,7 @@ into the exported script, so the studio and the script always agree.
 
 Code steps run Python on the computer where the studio runs. They are only
 reachable from the studio's own page (see the token in server.py) and can be
-turned off with ``opencv-studio --no-code``.
+turned off with ``visioncanvas --no-code``.
 """
 
 from __future__ import annotations

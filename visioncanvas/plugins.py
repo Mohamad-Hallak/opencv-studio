@@ -2,11 +2,11 @@
 
 Write a normal Python function that takes an image and returns an image, and
 decorate it with ``@custom_operation``. Put the file in the plugins folder
-(``~/.opencv_studio/plugins`` by default, or a folder given with ``--plugins``),
+(``~/.visioncanvas/plugins`` by default, or a folder given with ``--plugins``),
 or write it in the studio with *Functions → Custom functions → New*.
 
     import cv2
-    from opencv_studio import Param, custom_operation
+    from visioncanvas import Param, custom_operation
 
     @custom_operation(
         title="Posterize",
@@ -25,7 +25,7 @@ also show values in the Result panel. Raise ``ValueError("message")`` to show a
 message to the user, e.g. when the input has the wrong number of channels.
 
 The exported Python script contains the plugin file's code (without the
-decorators), so it runs without OpenCV Studio installed.
+decorators), so it runs without VisionCanvas installed.
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ import ast
 import hashlib
 import importlib.util
 import re
+import sys
 import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -44,7 +45,9 @@ from .icons import DEFAULT_ICON, all_icon_names
 from .operations import OPERATIONS, register, unregister
 from .operations.base import OpError, Operation, Param, color_code, num
 
-DEFAULT_DIR = Path.home() / ".opencv_studio" / "plugins"
+DEFAULT_DIR = Path.home() / ".visioncanvas" / "plugins"
+OLD_DIR = Path.home() / ".opencv_studio" / "plugins"      # folder used before the rename (v0.5)
+OWN_PACKAGES = ("visioncanvas", "opencv_studio")          # imports removed from exported code
 FILENAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,60}\.py$")
 
 _pending: list = []          # operations created while a plugin file is being imported
@@ -127,7 +130,7 @@ def _script_parts(source: str):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             text = ast.get_source_segment(source, node) or ""
             module = node.module if isinstance(node, ast.ImportFrom) else node.names[0].name
-            if not (module or "").startswith("opencv_studio"):
+            if (module or "").split(".")[0] not in OWN_PACKAGES:
                 imports.append(text)
             drop.update(range(node.lineno - 1, node.end_lineno))
         elif (isinstance(node, ast.Expr) and isinstance(getattr(node, "value", None), ast.Constant)
@@ -155,6 +158,28 @@ def unload_all() -> None:
     FILES.clear()
 
 
+def migrate_old_folder() -> list:
+    """Copy custom functions from the pre-rename folder (~/.opencv_studio/plugins) once.
+
+    The copies import from ``visioncanvas``; the old folder is left untouched.
+    """
+    if DEFAULT_DIR.exists() or not OLD_DIR.is_dir():
+        return []
+    DEFAULT_DIR.mkdir(parents=True, exist_ok=True)
+    copied = []
+    for path in sorted(OLD_DIR.glob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        text = re.sub(r"\bopencv_studio\b", "visioncanvas", text)
+        (DEFAULT_DIR / path.name).write_text(text, encoding="utf-8")
+        copied.append(path.name)
+    return copied
+
+
+def _allow_old_imports() -> None:
+    """Let plugin files written for v0.5 (``from opencv_studio import ...``) still load."""
+    sys.modules.setdefault("opencv_studio", sys.modules[__package__])
+
+
 def load_all() -> None:
     unload_all()
     for folder in plugin_dirs():
@@ -168,10 +193,11 @@ def load_file(path: Path, editable: bool = False) -> PluginFile:
     FILES[str(path)] = pf
     _pending.clear()
     digest = hashlib.sha1(str(path).encode()).hexdigest()[:8]
-    spec = importlib.util.spec_from_file_location(f"opencv_studio_plugin_{digest}", path)
+    spec = importlib.util.spec_from_file_location(f"visioncanvas_plugin_{digest}", path)
     try:
         source = path.read_text(encoding="utf-8")
         pf.imports, pf.body = _script_parts(source)
+        _allow_old_imports()
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
     except Exception:  # noqa: BLE001 - report any problem in the file
@@ -246,7 +272,7 @@ def _editable_path(name: str) -> Path:
     return DEFAULT_DIR / name
 
 
-TEMPLATE = '''"""My custom functions for OpenCV Studio.
+TEMPLATE = '''"""My custom functions for VisionCanvas.
 
 Every function decorated with @custom_operation appears in the menu given by
 `menu`. It receives the input image (a NumPy array) and one keyword argument
@@ -260,7 +286,7 @@ and "image" (a second image).
 import cv2
 import numpy as np
 
-from opencv_studio import Choice, Param, custom_operation
+from visioncanvas import Choice, Param, custom_operation
 
 
 @custom_operation(

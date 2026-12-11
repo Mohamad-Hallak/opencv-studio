@@ -285,9 +285,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                     if last is not None:
                         stem = sanitize(Path(doc.filename).stem)
                         files[f"{stem}_result.{ext}"] = export.encode(last.output, ext, quality)
-                zip_name = "opencv_studio_results.zip"
+                zip_name = "visioncanvas_results.zip"
             code, _ = generate_script(docs, "imshow")
-        files["opencv_studio_code.py"] = code.encode()
+        files["visioncanvas_code.py"] = code.encode()
         return self._send(200, export.zip_files(files), "application/zip", filename=zip_name)
 
     def _plugins_state(self) -> dict:
@@ -348,11 +348,11 @@ def _in_colab() -> bool:
 def launch(port: int = 8765, host: str = "127.0.0.1",
            open_browser: bool = True, block: bool | None = None, plugin_dirs=(),
            allow_code: bool = True):
-    """Start OpenCV Studio.
+    """Start VisionCanvas.
 
     On a computer it opens a browser tab. In Google Colab it shows the studio
     inside the notebook. ``plugin_dirs`` are extra folders with custom functions
-    (the folder ~/.opencv_studio/plugins is always used). ``allow_code=False``
+    (the folder ~/.visioncanvas/plugins is always used). ``allow_code=False``
     turns off Python code steps and editing custom functions in the browser.
     Returns the server object when not blocking.
     """
@@ -365,6 +365,10 @@ def launch(port: int = 8765, host: str = "127.0.0.1",
     if block is None:
         block = not colab
     plugins.EXTRA_DIRS[:] = [Path(d).expanduser().resolve() for d in plugin_dirs]
+    copied = plugins.migrate_old_folder()
+    if copied:
+        print(f"Copied {len(copied)} custom function file(s) from {plugins.OLD_DIR} "
+              f"to {plugins.DEFAULT_DIR}.")
     plugins.load_all()
     for pf in plugins.FILES.values():
         if pf.error:
@@ -380,7 +384,7 @@ def launch(port: int = 8765, host: str = "127.0.0.1",
         from google.colab import output  # type: ignore
         output.serve_kernel_port_as_iframe(port, height=820)
     else:
-        print(f"OpenCV Studio is running at {url}  (press Ctrl+C to stop)")
+        print(f"VisionCanvas is running at {url}  (press Ctrl+C to stop)")
         if open_browser:
             webbrowser.open(url)
 
@@ -389,6 +393,6 @@ def launch(port: int = 8765, host: str = "127.0.0.1",
     try:
         thread.join()
     except KeyboardInterrupt:
-        print("\nStopping OpenCV Studio.")
+        print("\nStopping VisionCanvas.")
         server.shutdown()
     return None

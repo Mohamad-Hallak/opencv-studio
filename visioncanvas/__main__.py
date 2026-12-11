@@ -4,8 +4,8 @@ from .server import launch
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="opencv-studio",
-                                     description="Start OpenCV Studio in your browser.")
+    parser = argparse.ArgumentParser(prog="visioncanvas",
+                                     description="Start VisionCanvas in your browser.")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--no-browser", action="store_true",

@@ -1,4 +1,4 @@
-"""Tests for OpenCV Studio.
+"""Tests for VisionCanvas.
 
 The most important test is ``test_generated_code_reproduces_every_operation``:
 for every operation, with default and random parameter values, it runs the
@@ -16,10 +16,10 @@ import cv2
 import numpy as np
 import pytest
 
-from opencv_studio.codegen import generate_script
-from opencv_studio.operations import OPERATIONS, OpError
-from opencv_studio.server import make_server
-from opencv_studio.session import Session, make_var_name
+from visioncanvas.codegen import generate_script
+from visioncanvas.operations import OPERATIONS, OpError
+from visioncanvas.server import make_server
+from visioncanvas.session import Session, make_var_name
 
 
 # ---------------------------------------------------------------- fixtures
@@ -116,7 +116,7 @@ STEP_OPS = [op_id for op_id in OPERATIONS if op_id not in ("imread", "call")]
 
 @pytest.mark.parametrize("op_id", STEP_OPS)
 def test_generated_code_reproduces_every_operation(op_id, color_png, tmp_path):
-    from opencv_studio.operations import detect
+    from visioncanvas.operations import detect
     if op_id == "faces" and not detect.HAAR_AVAILABLE:
         s = Session()
         doc = s.add("photo.png", color_png)
@@ -251,7 +251,7 @@ def test_channel_names_follow_the_colour_space(color_png):
 
 @pytest.mark.parametrize("op_id", ["faces", "faces_yunet"])
 def test_face_detection_on_grayscale_input(op_id, color_png, tmp_path):
-    from opencv_studio.operations import detect
+    from visioncanvas.operations import detect
     if op_id == "faces" and not detect.HAAR_AVAILABLE:
         pytest.skip("this OpenCV has no Haar cascades")
     s = Session()
@@ -352,7 +352,7 @@ def test_http_api(color_png):
         state = call(f"/api/images/{img_id}/steps/{step_id}", method="DELETE")
         assert len(state["images"][0]["steps"]) == 1
 
-        assert b"OpenCV Studio" in urllib.request.urlopen(f"{base}/").read()
+        assert b"VisionCanvas" in urllib.request.urlopen(f"{base}/").read()
     finally:
         server.shutdown()
 
@@ -422,14 +422,14 @@ def test_mask_operations(op_id, color_png, tmp_path):
 
 
 def test_qr_code_is_decoded(tmp_path):
-    qr = cv2.QRCodeEncoder.create().encode("OpenCV Studio")
+    qr = cv2.QRCodeEncoder.create().encode("VisionCanvas")
     qr = cv2.copyMakeBorder(cv2.resize(qr, None, fx=8, fy=8, interpolation=cv2.INTER_NEAREST),
                             20, 20, 20, 20, cv2.BORDER_CONSTANT, value=255)
     data = png_bytes(qr)
     s = Session()
     doc = s.add("test image.png", data)
     st = s.add_step(doc.id, "qr_code")
-    assert st.extra["QR text"] == "OpenCV Studio"
+    assert st.extra["QR text"] == "VisionCanvas"
     ns, code, _ = run_generated(s, tmp_path, data)
     assert_matches(s, ns, code)
 
@@ -512,7 +512,7 @@ def test_call_rejects_unsafe_or_wrong_input(color_png):
 
 
 def test_catalog_has_every_function_type():
-    from opencv_studio.catalog import build_catalog
+    from visioncanvas.catalog import build_catalog
     cat = build_catalog()
     assert len(cat) > 400
     assert "cv2.GaussianBlur" in cat and "cv2.imshow" not in cat and "cv2.imwrite" not in cat
@@ -546,10 +546,10 @@ def test_api_requires_the_session_token(color_png):
 
 
 # ---------------------------------------------------------------- saving
-@pytest.mark.parametrize("ext", [f["ext"] for f in __import__("opencv_studio.export",
+@pytest.mark.parametrize("ext", [f["ext"] for f in __import__("visioncanvas.export",
                                                                fromlist=["x"]).formats()])
 def test_save_formats(ext):
-    from opencv_studio import export
+    from visioncanvas import export
     for img in [make_test_image(), cv2.cvtColor(make_test_image(), cv2.COLOR_BGR2BGRA),
                 (cv2.cvtColor(make_test_image(), cv2.COLOR_BGR2GRAY).astype(np.uint16) * 200),
                 np.linspace(0, 1, 160 * 120, dtype=np.float32).reshape(120, 160)]:
@@ -583,7 +583,7 @@ def test_save_all_zip(color_png):
         z = urllib.request.urlopen(f"{base}/api/save-all?format=webp&scope=steps&image={img_id}"
                                    f"&t={token}").read()
         names = zipfile.ZipFile(io.BytesIO(z)).namelist()
-        assert names == ["00_page.webp", "01_gray.webp", "opencv_studio_code.py"]
+        assert names == ["00_page.webp", "01_gray.webp", "visioncanvas_code.py"]
     finally:
         server.shutdown()
 
@@ -593,7 +593,7 @@ PLUGIN = """
 import cv2
 import numpy as np
 
-from opencv_studio import Choice, Param, custom_operation
+from visioncanvas import Choice, Param, custom_operation
 
 LEVELS_DEFAULT = 4   # module-level constant used by the function
 
@@ -626,7 +626,7 @@ def needs_colour(img):
 
 @pytest.fixture
 def plugin_dir(tmp_path, monkeypatch):
-    from opencv_studio import plugins
+    from visioncanvas import plugins
     folder = tmp_path / "plugins"
     folder.mkdir()
     monkeypatch.setattr(plugins, "DEFAULT_DIR", folder)
@@ -635,8 +635,8 @@ def plugin_dir(tmp_path, monkeypatch):
 
 
 def test_custom_function_appears_and_matches_generated_code(plugin_dir, color_png, tmp_path):
-    from opencv_studio import plugins
-    from opencv_studio.operations import MENUS
+    from visioncanvas import plugins
+    from visioncanvas.operations import MENUS
     pf = plugins.save_file("my_tools.py", PLUGIN)
     assert pf.error is None and set(pf.op_ids) == {"custom_posterize", "custom_needs_colour"}
     assert "My tools" in MENUS and "Custom" in MENUS
@@ -645,21 +645,21 @@ def test_custom_function_appears_and_matches_generated_code(plugin_dir, color_pn
     st = s.add_step(doc.id, "custom_posterize", {"levels": 3, "mode": "first", "tint": "#00ff00"})
     assert st.extra["Distinct values"] > 1
     ns, code, _ = run_generated(s, tmp_path, color_png)
-    assert "@custom_operation" not in code and "opencv_studio" not in code
+    assert "@custom_operation" not in code and "visioncanvas" not in code
     assert "def posterize(img, levels, mode, tint):" in code and "LEVELS_DEFAULT = 4" in code
     assert "posterize(test_image, levels=3, mode='first', tint=(0, 255, 0))" in code
     assert_matches(s, ns, code)
 
 
 def test_custom_function_errors_are_shown(plugin_dir, color_png):
-    from opencv_studio import plugins
+    from visioncanvas import plugins
     plugins.save_file("my_tools.py", PLUGIN)
     s = Session()
     doc = s.add("photo.png", color_png)
     s.add_step(doc.id, "cvtcolor")
     with pytest.raises(OpError, match="Needs colour: Needs a colour image"):
         s.add_step(doc.id, "custom_needs_colour")
-    pf = plugins.save_file("broken.py", "import cv2\nfrom opencv_studio import custom_operation\n"
+    pf = plugins.save_file("broken.py", "import cv2\nfrom visioncanvas import custom_operation\n"
                                         "x = 1 / 0\n")
     assert "ZeroDivisionError" in pf.error
     with pytest.raises(OpError, match="Syntax error"):
@@ -669,7 +669,7 @@ def test_custom_function_errors_are_shown(plugin_dir, color_png):
 
 
 def test_removed_custom_function_marks_step(plugin_dir, color_png):
-    from opencv_studio import plugins
+    from visioncanvas import plugins
     plugins.save_file("my_tools.py", PLUGIN)
     s = Session()
     doc = s.add("photo.png", color_png)
@@ -682,13 +682,38 @@ def test_removed_custom_function_marks_step(plugin_dir, color_png):
 
 
 def test_template_is_a_working_custom_function(plugin_dir, color_png, tmp_path):
-    from opencv_studio import plugins
+    from visioncanvas import plugins
     pf = plugins.save_file("my_functions.py", plugins.TEMPLATE)
     assert pf.error is None
     s = Session()
     doc = s.add("test image.png", color_png)
     s.add_step(doc.id, "custom_sepia", {"strength": 0.8})
     ns, code, _ = run_generated(s, tmp_path, color_png)
+    assert_matches(s, ns, code)
+
+
+def test_plugins_written_for_old_name_still_work(plugin_dir, color_png, tmp_path, monkeypatch):
+    """Files from v0.5 (OpenCV Studio) are copied once, and old imports keep working."""
+    from visioncanvas import plugins
+    old = tmp_path / "old_plugins"
+    old.mkdir()
+    old_source = PLUGIN.replace("from visioncanvas import", "from opencv_studio import")
+    (old / "my_tools.py").write_text(old_source)
+    new = tmp_path / "new_plugins"
+    monkeypatch.setattr(plugins, "OLD_DIR", old)
+    monkeypatch.setattr(plugins, "DEFAULT_DIR", new)
+    assert plugins.migrate_old_folder() == ["my_tools.py"]
+    assert "from visioncanvas import" in (new / "my_tools.py").read_text()
+    assert (old / "my_tools.py").read_text() == old_source          # old folder untouched
+    assert plugins.migrate_old_folder() == []                       # only once
+    # a file that still imports the old name (e.g. in a --plugins folder) loads too
+    pf = plugins.load_file(old / "my_tools.py")
+    assert pf.error is None and "custom_posterize" in pf.op_ids
+    s = Session()
+    doc = s.add("test image.png", color_png)
+    s.add_step(doc.id, "custom_posterize", {"levels": 3})
+    ns, code, _ = run_generated(s, tmp_path, color_png)
+    assert "opencv_studio" not in code
     assert_matches(s, ns, code)
 
 
@@ -740,7 +765,7 @@ def test_code_cannot_change_earlier_results(color_png):
 
 
 def test_no_code_option(color_png):
-    from opencv_studio.operations import pycode
+    from visioncanvas.operations import pycode
     pycode.SETTINGS["allow_code"] = False
     try:
         s = Session()

@@ -1,14 +1,15 @@
-# OpenCV Studio
+# VisionCanvas
 
 **Apply OpenCV functions through menus, adjust their parameters, and see the equivalent Python code.**
 
 OpenCV has hundreds of functions, and many of their parameters only make sense
-once you see what they do to an image. OpenCV Studio is a browser-based
+once you see what they do to an image. VisionCanvas is a browser-based
 workbench, similar in spirit to an image editor: you choose an operation from a
 menu, adjust its parameters, see the result immediately, and read (or export)
 the exact Python code that produces it.
 
-> **Version 0.5** — 65 hand-written operations with explanations, access to
+> **Version 0.6** — the project was renamed from *OpenCV Studio* to **VisionCanvas**
+> (the command is now `visioncanvas`). Features: 65 hand-written operations with explanations, access to
 > **every** OpenCV function of the installed version (about 450 in OpenCV 4.11,
 > 800 with the contrib modules), **your own custom functions**, a **code panel you
 > can type into**, reordering of steps, and full **undo/redo**.
@@ -77,10 +78,10 @@ the exact Python code that produces it.
 ## Install and run
 
 ```bash
-git clone https://github.com/Mohamad-Hallak/opencv-studio.git
-cd opencv-studio
+git clone https://github.com/Mohamad-Hallak/visioncanvas.git
+cd visioncanvas
 pip install -e .
-opencv-studio            # or: python -m opencv_studio
+visioncanvas            # or: python -m visioncanvas
 ```
 
 A browser tab opens at `http://127.0.0.1:8765/`. Options: `--port 9000`, `--no-browser`,
@@ -90,8 +91,8 @@ editing, e.g. on a shared classroom server).
 From Python or a Jupyter notebook:
 
 ```python
-import opencv_studio
-opencv_studio.launch()
+import visioncanvas
+visioncanvas.launch()
 ```
 
 In **Google Colab**, `launch()` shows the studio inside the notebook (experimental).
@@ -137,18 +138,18 @@ real OpenCV, so the generated code behaves exactly like the studio.
 
 | File | Purpose |
 |---|---|
-| `opencv_studio/operations/` | **One description per hand-written operation**, grouped by menu |
-| `opencv_studio/catalog.py` | Reads OpenCV's documentation strings to list every function |
-| `opencv_studio/safe_eval.py` | Safely evaluates the argument values typed for any function |
-| `opencv_studio/session.py` | Open images, their pipelines, and references between images |
-| `opencv_studio/codegen.py` | Turns the pipelines into a Python script |
-| `opencv_studio/plugins.py` | Custom functions: the decorator, loading and editing |
-| `opencv_studio/operations/pycode.py` | Python code steps (edited code) |
-| `opencv_studio/export.py` | Saving in different image formats |
-| `opencv_studio/icons.py`, `tools/build_icons.py` | Icon names and the script that bundles them |
+| `visioncanvas/operations/` | **One description per hand-written operation**, grouped by menu |
+| `visioncanvas/catalog.py` | Reads OpenCV's documentation strings to list every function |
+| `visioncanvas/safe_eval.py` | Safely evaluates the argument values typed for any function |
+| `visioncanvas/session.py` | Open images, their pipelines, and references between images |
+| `visioncanvas/codegen.py` | Turns the pipelines into a Python script |
+| `visioncanvas/plugins.py` | Custom functions: the decorator, loading and editing |
+| `visioncanvas/operations/pycode.py` | Python code steps (edited code) |
+| `visioncanvas/export.py` | Saving in different image formats |
+| `visioncanvas/icons.py`, `tools/build_icons.py` | Icon names and the script that bundles them |
 | `tools/editor/` | Source of the code editor (CodeMirror 6); `npm install && npm run build` writes `static/editor.bundle.js` |
-| `opencv_studio/server.py` | HTTP server, JSON API and `launch()` |
-| `opencv_studio/static/` | The browser interface |
+| `visioncanvas/server.py` | HTTP server, JSON API and `launch()` |
+| `visioncanvas/static/` | The browser interface |
 
 ### Security
 
@@ -174,12 +175,14 @@ hand-written operations or the exported code for those.
 
 Custom functions are the easiest way to contribute: no change to the studio is
 needed. Use *Functions → New custom function…*, or put a `.py` file in
-`~/.opencv_studio/plugins` (or a folder given with `--plugins`):
+`~/.visioncanvas/plugins` (or a folder given with `--plugins`). Files from the
+old folder `~/.opencv_studio/plugins` are copied there automatically the first
+time VisionCanvas starts, and files that still import `opencv_studio` keep working:
 
 ```python
 import cv2
 import numpy as np
-from opencv_studio import Param, custom_operation
+from visioncanvas import Param, custom_operation
 
 @custom_operation(
     title="Sepia tone", menu="Custom", icon="color-filter",
@@ -199,15 +202,15 @@ The function receives the input image and one keyword argument per parameter and
 returns the result image, or `(image, {"Label": value})` to show values in the
 Result panel. Parameter types: `int`, `float`, `bool`, `choice`, `text`, `color`
 and `image` (a second image). `icon` is a [Tabler icon](https://tabler.io/icons)
-name from `opencv_studio/icons.py`. The exported script contains your file's code
-(without the decorator), so it runs without OpenCV Studio. Share the `.py` file to
+name from `visioncanvas/icons.py`. The exported script contains your file's code
+(without the decorator), so it runs without VisionCanvas. Share the `.py` file to
 share your functions.
 
 ## Adding a hand-written operation to the studio
 
 Every operation is described once, as an `Operation`. The menus and parameter
 panels are built from these descriptions, so no front-end work is needed.
-For example, Gaussian blur (`opencv_studio/operations/filters.py`):
+For example, Gaussian blur (`visioncanvas/operations/filters.py`):
 
 ```python
 GAUSSIAN = Operation(
@@ -251,8 +254,15 @@ pytest
 ## License
 
 Apache License 2.0 (see `LICENSE`). Icons: [Tabler Icons](https://tabler.io/icons),
-MIT License (see `opencv_studio/static/ICONS-LICENSE.txt`). Code editor:
+MIT License (see `visioncanvas/static/ICONS-LICENSE.txt`). Code editor:
 [CodeMirror](https://codemirror.net), MIT License (see
-`opencv_studio/static/EDITOR-LICENSES.txt`). Face model: YuNet from
+`visioncanvas/static/EDITOR-LICENSES.txt`). Face model: YuNet from
 the [OpenCV model zoo](https://github.com/opencv/opencv_zoo), MIT License (see
-`opencv_studio/models/LICENSE-yunet.txt`).
+`visioncanvas/models/LICENSE-yunet.txt`).
+
+## Trademark notice
+
+VisionCanvas is an independent open-source project. It is not affiliated with,
+sponsored by, or endorsed by the Open Source Vision Foundation or the OpenCV
+project. "OpenCV" is a trademark of the Open Source Vision Foundation and is used
+here only to describe the library that VisionCanvas works with.

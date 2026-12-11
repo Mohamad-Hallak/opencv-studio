@@ -176,7 +176,7 @@ class Operation:
     channel_names: Optional[Callable[[dict], list]] = None
     separator: bool = False            # draw a line above this item in the menu
     wants_context: bool = False        # run() also receives context= (earlier results)
-    icon: str = ""                     # Tabler icon name (see opencv_studio/icons.py)
+    icon: str = ""                     # Tabler icon name (see visioncanvas/icons.py)
 
     # -- parameters --------------------------------------------------------
     def defaults(self, shape: tuple) -> dict:

@@ -3,7 +3,7 @@
 To add a function to the studio itself: describe it as an ``Operation`` in the
 module of its menu (or a new module), add it to that module's ``OPERATIONS``
 list, and run the tests. To add a function without changing the studio, write
-a custom function instead (see ``opencv_studio/plugins.py``).
+a custom function instead (see ``visioncanvas/plugins.py``).
 """
 
 from ..icons import DEFAULT_ICON, OPERATION_ICONS

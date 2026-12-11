@@ -1,10 +1,10 @@
-"""Build opencv_studio/static/icons.svg from the Tabler Icons package (MIT licence).
+"""Build visioncanvas/static/icons.svg from the Tabler Icons package (MIT licence).
 
 Usage:
     npm pack @tabler/icons && tar xzf tabler-icons-*.tgz
     python tools/build_icons.py package/icons/outline
 
-Only the icons listed in opencv_studio/icons.py are bundled.
+Only the icons listed in visioncanvas/icons.py are bundled.
 """
 
 import re
@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from opencv_studio.icons import all_icon_names  # noqa: E402
+from visioncanvas.icons import all_icon_names  # noqa: E402
 
 
 def main(icon_dir: str) -> None:
@@ -32,7 +32,7 @@ def main(icon_dir: str) -> None:
         symbols.append(f'<symbol id="ti-{name}" viewBox="0 0 24 24">{inner}</symbol>')
     if missing:
         raise SystemExit(f"Icons not found: {', '.join(missing)}")
-    out = ROOT / "opencv_studio" / "static" / "icons.svg"
+    out = ROOT / "visioncanvas" / "static" / "icons.svg"
     out.write_text(
         '<svg xmlns="http://www.w3.org/2000/svg" style="display:none">\n'
         "<!-- Tabler Icons (https://tabler.io/icons), MIT License, Copyright (c) 2020-2026 "

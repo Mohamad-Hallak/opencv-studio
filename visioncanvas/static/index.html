@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>OpenCV Studio</title>
+  <title>VisionCanvas</title>
   <meta name="studio-token" content="{{STUDIO_TOKEN}}">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <!-- Menu items with data-icon get an icon from static/icons.svg (Tabler Icons, MIT). -->
   <header class="menubar">
-    <span class="brand"><svg class="icon brand-icon"><use href="/static/icons.svg#ti-photo-cog"/></svg>OpenCV Studio</span>
+    <span class="brand"><svg class="icon brand-icon"><use href="/static/icons.svg#ti-photo-cog"/></svg>VisionCanvas</span>
     <nav id="menus">
       <div class="menu" data-menu="File">
         <button class="menu-title">File</button>
@@ -59,7 +59,7 @@
         <div class="menu-items">
           <button data-action="docs" data-icon="book">Documentation for the selected step</button>
           <button data-action="shortcuts" data-icon="keyboard">Keyboard shortcuts</button>
-          <button data-action="about" data-icon="info-circle">About OpenCV Studio</button>
+          <button data-action="about" data-icon="info-circle">About VisionCanvas</button>
         </div>
       </div>
     </nav>
@@ -241,10 +241,12 @@
   </dialog>
 
   <dialog id="about">
-    <h2>About OpenCV Studio</h2>
+    <h2>About VisionCanvas</h2>
     <p>Apply OpenCV functions through menus, adjust their parameters, and see the
        equivalent Python code as you work.</p>
-    <p class="muted">Version 0.5 — open source (Apache 2.0). Icons: Tabler Icons (MIT). Code editor: CodeMirror (MIT).</p>
+    <p class="muted">Version 0.6 — open source (Apache 2.0). Icons: Tabler Icons (MIT). Code editor: CodeMirror (MIT).</p>
+    <p class="muted">VisionCanvas is an independent project, not affiliated with or endorsed by
+       the OpenCV project. OpenCV is a trademark of the Open Source Vision Foundation.</p>
     <form method="dialog"><button class="primary">Close</button></form>
   </dialog>
 
