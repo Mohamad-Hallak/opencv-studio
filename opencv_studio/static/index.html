@@ -4,55 +4,80 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>OpenCV Studio</title>
+  <meta name="studio-token" content="{{STUDIO_TOKEN}}">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
+  <!-- Menu items with data-icon get an icon from static/icons.svg (Tabler Icons, MIT). -->
   <header class="menubar">
-    <span class="brand">OpenCV Studio</span>
+    <span class="brand"><svg class="icon brand-icon"><use href="/static/icons.svg#ti-photo-cog"/></svg>OpenCV Studio</span>
     <nav id="menus">
       <div class="menu" data-menu="File">
         <button class="menu-title">File</button>
         <div class="menu-items">
-          <button data-action="open">Open image…<kbd>Ctrl+O</kbd></button>
-          <button data-action="save">Save result as PNG<kbd>Ctrl+S</kbd></button>
+          <button data-action="open" data-icon="folder-open">Open image…<kbd>Ctrl+O</kbd></button>
+          <button data-action="save" data-icon="device-floppy">Save result as…<kbd>Ctrl+S</kbd></button>
+          <button data-action="save-all" data-icon="file-zip">Save all results (ZIP)…</button>
           <hr>
-          <button data-action="close">Close image</button>
-          <button data-action="close-all">Close all images</button>
+          <button data-action="close" data-icon="x">Close image</button>
+          <button data-action="close-all" data-icon="files">Close all images</button>
           <hr>
-          <button data-action="copy-code">Copy code</button>
-          <button data-action="download-code">Download code (.py)</button>
+          <button data-action="copy-code" data-icon="copy">Copy code</button>
+          <button data-action="download-code" data-icon="file-code">Download code (.py)</button>
         </div>
       </div>
       <div class="menu" data-menu="Edit">
         <button class="menu-title">Edit</button>
         <div class="menu-items">
-          <button data-action="undo">Undo last step<kbd>Ctrl+Z</kbd></button>
-          <button data-action="delete-step">Delete selected step<kbd>Del</kbd></button>
-          <button data-action="clear-steps">Remove all steps</button>
+          <button data-action="undo" data-icon="arrow-back-up">Undo last step<kbd>Ctrl+Z</kbd></button>
+          <button data-action="delete-step" data-icon="trash">Delete selected step<kbd>Del</kbd></button>
+          <button data-action="clear-steps" data-icon="clear-all">Remove all steps</button>
         </div>
       </div>
       <!-- Operation menus (Image, Color, Filter, ...) are inserted here from the server. -->
       <div class="menu" data-menu="View" id="view-menu">
         <button class="menu-title">View</button>
         <div class="menu-items">
-          <button data-action="fit">Fit to window<kbd>0</kbd></button>
-          <button data-action="actual">Actual size (100%)<kbd>1</kbd></button>
-          <button data-action="zoom-in">Zoom in<kbd>+</kbd></button>
-          <button data-action="zoom-out">Zoom out<kbd>−</kbd></button>
+          <button data-action="toggle-toolbar" data-icon="layout-navbar">Toolbar<kbd>Ctrl+Shift+T</kbd></button>
+          <button data-action="toggle-sidebar" data-icon="layout-sidebar-right">Side panel<kbd>Ctrl+B</kbd></button>
+          <button data-action="toggle-code" data-icon="layout-bottombar">Code panel<kbd>Ctrl+J</kbd></button>
+          <hr>
+          <button data-action="fit" data-icon="maximize">Fit to window<kbd>0</kbd></button>
+          <button data-action="actual" data-icon="zoom-reset">Actual size (100%)<kbd>1</kbd></button>
+          <button data-action="zoom-in" data-icon="zoom-in">Zoom in<kbd>+</kbd></button>
+          <button data-action="zoom-out" data-icon="zoom-out">Zoom out<kbd>−</kbd></button>
         </div>
       </div>
       <div class="menu" data-menu="Help">
         <button class="menu-title">Help</button>
         <div class="menu-items">
-          <button data-action="docs">Documentation for the selected step</button>
-          <button data-action="shortcuts">Keyboard shortcuts</button>
-          <button data-action="about">About OpenCV Studio</button>
+          <button data-action="docs" data-icon="book">Documentation for the selected step</button>
+          <button data-action="shortcuts" data-icon="keyboard">Keyboard shortcuts</button>
+          <button data-action="about" data-icon="info-circle">About OpenCV Studio</button>
         </div>
       </div>
     </nav>
     <span class="spacer"></span>
     <span id="cv-version" class="muted"></span>
   </header>
+
+  <!-- Toolbar in the style of a CAD "command manager": quick actions, then one tab per menu. -->
+  <section id="ribbon" class="ribbon">
+    <div class="ribbon-tabs" role="tablist">
+      <div class="ribbon-quick">
+        <button class="qbtn" data-action="open" data-icon="folder-open" title="Open image (Ctrl+O)"></button>
+        <button class="qbtn" data-action="save" data-icon="device-floppy" title="Save result as… (Ctrl+S)"></button>
+        <button class="qbtn" data-action="undo" data-icon="arrow-back-up" title="Undo last step (Ctrl+Z)"></button>
+        <button class="qbtn" data-action="functions" data-icon="function" title="Search all OpenCV functions (Ctrl+K)"></button>
+      </div>
+      <div id="ribbon-tab-list" class="ribbon-tab-list"></div>
+      <span class="spacer"></span>
+      <button class="qbtn" data-action="toggle-sidebar" data-icon="layout-sidebar-right" title="Side panel (Ctrl+B)"></button>
+      <button class="qbtn" data-action="toggle-code" data-icon="layout-bottombar" title="Code panel (Ctrl+J)"></button>
+      <button class="qbtn" data-action="toggle-toolbar" data-icon="chevron-up" title="Hide toolbar (Ctrl+Shift+T)"></button>
+    </div>
+    <div id="ribbon-buttons" class="ribbon-buttons"></div>
+  </section>
 
   <main class="workspace">
     <section class="canvas-area">
@@ -63,6 +88,7 @@
       </div>
       <div id="viewport" class="viewport">
         <div id="empty" class="empty">
+          <svg class="icon empty-icon"><use href="/static/icons.svg#ti-photo"/></svg>
           <p class="empty-title">Open an image to start</p>
           <p class="muted">Use File → Open image…, press Ctrl+O, or drop image files here.</p>
           <button id="empty-open" class="primary">Open image</button>
@@ -73,12 +99,19 @@
       </div>
     </section>
 
-    <aside class="sidebar">
+    <div class="splitter vsplit" id="vsplit" title="Drag to resize"></div>
+
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-head">
+        <span>Steps and parameters</span>
+        <button class="icon-btn" data-action="toggle-sidebar" data-icon="layout-sidebar-right-collapse"
+                title="Close the side panel (Ctrl+B)" aria-label="Close the side panel"></button>
+      </div>
       <section class="panel">
         <h2>History</h2>
         <ol id="history" class="history"></ol>
-        <p id="history-hint" class="muted small">Choose an operation from the menus. It is
-          applied to the selected step.</p>
+        <p id="history-hint" class="muted small">Choose an operation from the menus or the
+          toolbar. It is applied to the selected step.</p>
       </section>
       <section class="panel">
         <h2 id="params-title">Parameters</h2>
@@ -90,7 +123,9 @@
       </section>
     </aside>
 
-    <section class="code-area">
+    <div class="splitter hsplit" id="hsplit" title="Drag to resize"></div>
+
+    <section class="code-area" id="code-area">
       <div class="code-head">
         <h2>Python code</h2>
         <label class="muted">Display with
@@ -100,10 +135,25 @@
           </select>
         </label>
         <span class="spacer"></span>
-        <button data-action="copy-code">Copy</button>
-        <button data-action="download-code">Download .py</button>
+        <button id="edit-code-btn" data-action="edit-code" data-icon="edit"
+                title="Edit the Python code of the selected step">Edit code</button>
+        <button data-action="copy-code" data-icon="copy">Copy</button>
+        <button data-action="download-code" data-icon="download">Download .py</button>
+        <button class="icon-btn" data-action="toggle-code" data-icon="layout-bottombar-collapse"
+                title="Close the code panel (Ctrl+J)" aria-label="Close the code panel"></button>
       </div>
-      <pre id="code" class="code"></pre>
+      <pre id="code" class="code" title="Click a line to select its step"></pre>
+      <div id="code-editor" class="code-editor-pane" hidden>
+        <div class="ce-head">
+          <span>Editing <b id="ce-step"></b></span>
+          <label class="muted">Result variable <input id="ce-output" type="text" spellcheck="false"></label>
+          <span class="muted small ce-names">Available: <span id="ce-names"></span></span>
+          <span class="spacer"></span>
+          <button id="ce-cancel">Cancel</button>
+          <button id="ce-apply" class="primary" title="Ctrl+Enter">Apply</button>
+        </div>
+        <textarea id="ce-text" class="code-editor ce-text" spellcheck="false"></textarea>
+      </div>
     </section>
   </main>
 
@@ -115,11 +165,73 @@
     <span id="status-zoom"></span>
   </footer>
 
+  <!-- ---------------------------------------------------------------- dialogs -->
+  <dialog id="save-dialog" class="wide-dialog">
+    <div class="dialog-head">
+      <h2 id="save-title">Save result</h2>
+      <span class="spacer"></span>
+      <form method="dialog"><button class="icon-btn" aria-label="Close" data-icon="x"></button></form>
+    </div>
+    <div class="form-grid">
+      <label for="save-scope">Save</label>
+      <select id="save-scope">
+        <option value="step">The selected step</option>
+        <option value="final">The final result of every open image (ZIP)</option>
+        <option value="steps">Every step of this image (ZIP)</option>
+      </select>
+      <label for="save-format">Format</label>
+      <select id="save-format"></select>
+      <label for="save-quality" id="save-quality-label">Quality</label>
+      <div class="row"><input id="save-quality" type="range"><input id="save-quality-num" type="number"></div>
+    </div>
+    <p id="save-notes" class="muted small"></p>
+    <p class="muted small">Equivalent Python code:</p>
+    <pre id="save-code" class="code small-code"></pre>
+    <div class="dialog-actions">
+      <form method="dialog"><button>Cancel</button></form>
+      <button id="save-go" class="primary">Save</button>
+    </div>
+  </dialog>
+
+  <dialog id="custom-dialog" class="wide-dialog custom-dialog">
+    <div class="dialog-head">
+      <h2>Custom functions</h2>
+      <span class="spacer"></span>
+      <form method="dialog"><button class="icon-btn" aria-label="Close" data-icon="x"></button></form>
+    </div>
+    <div id="custom-list-view">
+      <p class="muted small">Your own operations, written in Python. Each file in the folder
+        below is loaded when the studio starts; functions decorated with
+        <code>@custom_operation</code> appear in the menus and the toolbar, with controls for their
+        parameters. Share a file to share your functions.</p>
+      <p class="small">Folder: <code id="custom-folder"></code></p>
+      <ul id="custom-files" class="custom-files"></ul>
+      <div class="dialog-actions">
+        <button id="custom-reload" data-icon="refresh">Reload files</button>
+        <span class="spacer"></span>
+        <button id="custom-new" class="primary" data-icon="plus">New custom function</button>
+      </div>
+    </div>
+    <div id="custom-edit-view" hidden>
+      <div class="row">
+        <label for="custom-name">File name</label>
+        <input id="custom-name" type="text" spellcheck="false" autocomplete="off">
+      </div>
+      <textarea id="custom-source" class="code-editor" spellcheck="false"></textarea>
+      <pre id="custom-error" class="step-error custom-error" hidden></pre>
+      <div class="dialog-actions">
+        <button id="custom-back">Back to the list</button>
+        <span class="spacer"></span>
+        <button id="custom-save" class="primary" data-icon="device-floppy">Save and load</button>
+      </div>
+    </div>
+  </dialog>
+
   <dialog id="about">
     <h2>About OpenCV Studio</h2>
     <p>Apply OpenCV functions through menus, adjust their parameters, and see the
        equivalent Python code as you work.</p>
-    <p class="muted">Version 0.3 — open source (Apache 2.0).</p>
+    <p class="muted">Version 0.4 — open source (Apache 2.0). Icons: Tabler Icons (MIT).</p>
     <form method="dialog"><button class="primary">Close</button></form>
   </dialog>
 
@@ -143,12 +255,15 @@
     <h2>Keyboard shortcuts</h2>
     <dl class="info">
       <dt>Ctrl+O</dt><dd>Open image</dd>
-      <dt>Ctrl+S</dt><dd>Save the selected result as PNG</dd>
+      <dt>Ctrl+S</dt><dd>Save the result (choose the format)</dd>
       <dt>Ctrl+K</dt><dd>Search all OpenCV functions</dd>
       <dt>Ctrl+Z</dt><dd>Undo the last step</dd>
       <dt>Delete</dt><dd>Delete the selected step</dd>
       <dt>↑ / ↓</dt><dd>Select the previous / next step</dd>
       <dt>Hold Space</dt><dd>Compare with the input of the selected step</dd>
+      <dt>Ctrl+Enter</dt><dd>Apply edited code</dd>
+      <dt>Ctrl+B / Ctrl+J</dt><dd>Show or hide the side panel / code panel</dd>
+      <dt>Ctrl+Shift+T</dt><dd>Show or hide the toolbar</dd>
       <dt>0 / 1</dt><dd>Fit to window / actual size</dd>
       <dt>+ / −</dt><dd>Zoom in / out</dd>
     </dl>
@@ -156,7 +271,7 @@
   </dialog>
 
   <input id="file-input" type="file"
-         accept="image/*,.tif,.tiff,.webp,.bmp,.pgm,.ppm,.pbm,.exr,.hdr,.jp2" multiple hidden>
+         accept="image/*,.tif,.tiff,.webp,.bmp,.pgm,.ppm,.pbm,.exr,.hdr,.jp2,.avif" multiple hidden>
   <script src="/static/app.js"></script>
 </body>
 </html>

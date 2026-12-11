@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import PurePath
 
 from .operations import channels, get_operation
+from .plugins import plugin_file_for
 from .session import image_params, sanitize
 
 DISPLAY_MODES = ("imshow", "matplotlib")
@@ -51,14 +52,32 @@ def generate_script(docs, display: str = "imshow"):
     spans: dict = {}
 
     needs_numpy = any("numpy" in get_operation(st.op_id).imports or
-                      (st.op_id == "call" and "np." in str(st.params.get("args", {})))
+                      (st.op_id == "call" and "np." in str(st.params.get("args", {}))) or
+                      st.op_id == "code"
                       for d in docs for st in d.steps)
-    lines.append("import cv2")
+    plugin_files = []
+    for d in docs:
+        for st in d.steps:
+            pf = plugin_file_for(get_operation(st.op_id))
+            if pf and pf not in plugin_files:
+                plugin_files.append(pf)
+
+    header = ["import cv2"]
     if needs_numpy:
-        lines.append("import numpy as np")
+        header.append("import numpy as np")
     if display == "matplotlib" and docs:
-        lines.append("import matplotlib.pyplot as plt")
+        header.append("import matplotlib.pyplot as plt")
+    for pf in plugin_files:
+        for imp in pf.imports:
+            if imp not in header:
+                header.append(imp)
+    lines.extend(header)
     lines.append("")
+    for pf in plugin_files:
+        lines.append(f"# ----- Custom functions from {pf.path.name} -----")
+        lines.extend(pf.body.splitlines())
+        lines.append("# ----- end of custom functions -----")
+        lines.append("")
 
     if not docs:
         lines.append("# Use File → Open image… to read an image.")
@@ -78,7 +97,8 @@ def generate_script(docs, display: str = "imshow"):
                     lines.append(f"print({st.var}.shape, {st.var}.dtype)  "
                                  f"# {tuple(st.output.shape)} {st.output.dtype}")
             else:
-                title = st.params.get("function") if st.op_id == "call" else op.title
+                title = (st.params.get("function") if st.op_id == "call" else
+                         "Python code (edited)" if st.op_id == "code" else op.title)
                 lines.append(f"# Step {i}: {title}")
                 if st.error:
                     lines.append(f"# Warning: this step failed in the studio: {st.error}")

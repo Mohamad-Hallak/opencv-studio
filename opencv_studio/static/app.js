@@ -36,9 +36,17 @@ const canvas = $("canvas");
 const ctx = canvas.getContext("2d");
 
 // ------------------------------------------------------------------ API
+// The server writes a random token into the page; every API request sends it, so
+// other websites cannot send commands to the studio.
+const TOKEN = document.querySelector('meta[name="studio-token"]')?.content || "";
+
+function authFetch(path, options = {}) {
+  return fetch(path, { ...options, headers: { ...(options.headers || {}), "X-Studio-Token": TOKEN } });
+}
+
 async function api(path, options = {}) {
   const sep = path.includes("?") ? "&" : "?";
-  const res = await fetch(`${path}${sep}display=${state.display}`, options);
+  const res = await authFetch(`${path}${sep}display=${state.display}`, options);
   let data;
   try { data = await res.json(); } catch { throw new Error(`Server error (${res.status})`); }
   if (!res.ok) throw new Error(data.error || res.statusText);
@@ -186,16 +194,342 @@ function downloadCode() {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function saveResult() {
-  const im = activeImage();
-  const st = selectedStep(im);
-  if (!st || !st.info) { showError("There is no result to save."); return; }
-  download(`/api/images/${im.id}/steps/${st.id}/download.png`, `${st.var}.png`);
+// ------------------------------------------------------------------ icons
+const SVG_NS = "http://www.w3.org/2000/svg";
+// Colour of each menu's icons, like the coloured command groups of CAD programs.
+const MENU_COLORS = {
+  File: "#9aa4b8", Image: "#4c8dff", Color: "#c08cff", Filter: "#35c7bd", Threshold: "#f2b84b",
+  Morphology: "#ff8fb1", Edges: "#ff9d5c", Detect: "#6bd49a", Combine: "#56c7ff", Draw: "#ff6b6b",
+  Functions: "#d7dbe3",
+};
+const CUSTOM_COLOR = "#e0c65a";
+const menuColor = (menu) => MENU_COLORS[menu] || CUSTOM_COLOR;
+
+function icon(name, cls = "icon") {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", cls);
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(SVG_NS, "use");
+  use.setAttribute("href", `/static/icons.svg#ti-${name || "puzzle"}`);
+  svg.append(use);
+  return svg;
 }
 
+// Add the icon named in data-icon to buttons written in index.html.
+function decorateIcons(root = document) {
+  root.querySelectorAll("[data-icon]:not([data-iconized])").forEach((el) => {
+    el.dataset.iconized = "1";
+    const ic = icon(el.dataset.icon);
+    if (el.closest(".menu-items")) {
+      const left = document.createElement("span");
+      left.className = "mi-left";
+      [...el.childNodes].filter((n) => n.nodeName !== "KBD").forEach((n) => left.append(n));
+      left.prepend(ic);
+      el.prepend(left);
+    } else {
+      el.prepend(ic);
+    }
+  });
+}
+
+// ------------------------------------------------------------------ saving
+let formatList = null;
+let saveScope = "step";
+
+async function openSaveDialog(scope = "step") {
+  const im = activeImage();
+  if (!im) { showError("Open an image first (File → Open image…)."); return; }
+  if (!formatList) {
+    try { formatList = (await (await authFetch("/api/formats")).json()).formats; }
+    catch { showError("Could not load the list of image formats."); return; }
+    const sel = $("save-format");
+    sel.replaceChildren(...formatList.map((f) => Object.assign(document.createElement("option"),
+      { value: f.ext, textContent: `${f.label} (.${f.ext})` })));
+    sel.value = loadSetting("save-format") || "png";
+    if (!sel.value) sel.value = "png";
+  }
+  saveScope = scope;
+  $("save-scope").value = scope;
+  updateSaveDialog(true);
+  $("save-dialog").showModal();
+}
+
+function currentFormat() {
+  return formatList.find((f) => f.ext === $("save-format").value) || formatList[0];
+}
+
+function updateSaveDialog(resetQuality = false) {
+  const f = currentFormat();
+  saveScope = $("save-scope").value;
+  const opt = f.option;
+  const range = $("save-quality"), num = $("save-quality-num");
+  [range, num, $("save-quality-label")].forEach((el) => { el.hidden = !opt; });
+  range.parentElement.hidden = !opt;
+  if (opt) {
+    $("save-quality-label").textContent = opt.label;
+    for (const el of [range, num]) { el.min = opt.min; el.max = opt.max; }
+    if (resetQuality || +range.value > opt.max || +range.value < opt.min) {
+      const saved = parseInt(loadSetting(`quality-${f.ext}`), 10);
+      range.value = num.value = Number.isNaN(saved) ? opt.default : saved;
+    }
+  }
+  // What has to change for this format, and the matching Python code.
+  const im = activeImage();
+  const steps = saveScope === "step" ? [selectedStep(im)]
+    : saveScope === "steps" ? im.steps.filter((s) => s.info)
+    : state.images.map((d) => [...d.steps].reverse().find((s) => s.info)).filter(Boolean);
+  const notes = new Set();
+  const lines = [];
+  const params = opt ? `, [cv2.${opt.flag}, ${range.value}]` : "";
+  for (const st of steps) {
+    if (!st || !st.info) continue;
+    let v = st.var;
+    if (!["uint8", "uint16"].includes(st.info.dtype)) {
+      notes.add("values scaled to 0–255 (8-bit)");
+      lines.push(`${v}_8bit = cv2.normalize(${v}, None, 0, 255, cv2.NORM_MINMAX, cv2.CV_8U)`);
+      v = `${v}_8bit`;
+    } else if (st.info.dtype === "uint16" && !f.keeps_16bit) {
+      notes.add("16-bit reduced to 8-bit");
+      lines.push(`${v}_8bit = (${v} // 257).astype("uint8")`);
+      v = `${v}_8bit`;
+    }
+    if (st.info.channels === 4 && !f.keeps_alpha) {
+      notes.add("transparency (alpha) removed");
+      lines.push(`${v}_bgr = cv2.cvtColor(${v}, cv2.COLOR_BGRA2BGR)`);
+      v = `${v}_bgr`;
+    }
+    lines.push(`cv2.imwrite("${st.var}.${f.ext}", ${v}${params})`);
+  }
+  $("save-notes").textContent = notes.size ? `For ${f.label}: ${[...notes].join("; ")}.` : "";
+  $("save-code").innerHTML = lines.map(highlightLine).join("\n");
+  $("save-title").textContent = saveScope === "step" ? "Save result" : "Save results as a ZIP file";
+}
+
+async function doSave() {
+  const f = currentFormat();
+  const im = activeImage();
+  const st = selectedStep(im);
+  const quality = f.option ? `&quality=${$("save-quality").value}` : "";
+  let url, name;
+  if (saveScope === "step") {
+    if (!st.info) { showError("This step has no result to save."); return; }
+    url = `/api/images/${im.id}/steps/${st.id}/save?format=${f.ext}${quality}`;
+    name = `${st.var}.${f.ext}`;
+  } else {
+    url = `/api/save-all?format=${f.ext}${quality}&scope=${saveScope}&image=${im.id}`;
+    name = saveScope === "steps" ? `${im.var}_steps.zip` : "opencv_studio_results.zip";
+  }
+  saveSetting("save-format", f.ext);
+  if (f.option) saveSetting(`quality-${f.ext}`, $("save-quality").value);
+  try {
+    const res = await authFetch(url);
+    if (!res.ok) {
+      let msg = res.statusText;
+      try { msg = (await res.json()).error; } catch { /* not JSON */ }
+      throw new Error(msg);
+    }
+    const blobUrl = URL.createObjectURL(await res.blob());
+    download(blobUrl, name);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+    $("save-dialog").close();
+    setStatus(`Saved ${name}`);
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+$("save-format").addEventListener("change", () => updateSaveDialog(true));
+$("save-scope").addEventListener("change", () => updateSaveDialog());
+$("save-quality").addEventListener("input", () => { $("save-quality-num").value = $("save-quality").value; updateSaveDialog(); });
+$("save-quality-num").addEventListener("change", () => { $("save-quality").value = $("save-quality-num").value; updateSaveDialog(); });
+$("save-go").addEventListener("click", doSave);
+
+// ------------------------------------------------------------------ panels
+const PANELS = { sidebar: "no-sidebar", code: "no-code", toolbar: "no-toolbar" };
+
+function setPanel(name, visible) {
+  document.body.classList.toggle(PANELS[name], !visible);
+  saveSetting(`panel-${name}`, visible ? "1" : "0");
+  requestAnimationFrame(() => { if (state.fit) drawCanvas(); });
+}
+function togglePanel(name) {
+  setPanel(name, document.body.classList.contains(PANELS[name]));
+}
+for (const name of Object.keys(PANELS)) {
+  if (loadSetting(`panel-${name}`) === "0") document.body.classList.add(PANELS[name]);
+}
+
+// Drag the thin bars between the panels to resize them.
+function makeSplitter(el, onMove, key) {
+  el.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    el.setPointerCapture(e.pointerId);
+    el.classList.add("dragging");
+    document.body.classList.add("dragging-split");
+    const move = (ev) => onMove(ev);
+    const up = () => {
+      el.removeEventListener("pointermove", move);
+      el.classList.remove("dragging");
+      document.body.classList.remove("dragging-split");
+      const ws = document.querySelector(".workspace");
+      saveSetting(key, ws.style.getPropertyValue(key === "sidebar-w" ? "--sidebar-w" : "--code-h"));
+      if (state.fit) drawCanvas();
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up, { once: true });
+  });
+}
+const workspace = document.querySelector(".workspace");
+makeSplitter($("vsplit"), (e) => {
+  const w = Math.min(Math.max(window.innerWidth - e.clientX, 240), window.innerWidth * 0.6);
+  workspace.style.setProperty("--sidebar-w", `${Math.round(w)}px`);
+}, "sidebar-w");
+makeSplitter($("hsplit"), (e) => {
+  const rect = workspace.getBoundingClientRect();
+  const h = Math.min(Math.max(rect.bottom - e.clientY, 80), rect.height * 0.75);
+  workspace.style.setProperty("--code-h", `${Math.round(h)}px`);
+}, "code-h");
+for (const [key, prop] of [["sidebar-w", "--sidebar-w"], ["code-h", "--code-h"]]) {
+  const v = loadSetting(key);
+  if (v) workspace.style.setProperty(prop, v);
+}
+
+// ------------------------------------------------------------------ custom functions
+let pluginState = null;
+let editingFile = null;
+
+async function openCustomDialog(startNew = false) {
+  try {
+    pluginState = (await (await authFetch("/api/plugins")).json()).plugins;
+  } catch {
+    showError("Could not load the custom functions.");
+    return;
+  }
+  renderCustomList();
+  $("custom-dialog").showModal();
+  if (startNew) newCustomFile();
+}
+
+function showCustomView(edit) {
+  $("custom-list-view").hidden = edit;
+  $("custom-edit-view").hidden = !edit;
+}
+
+function renderCustomList() {
+  showCustomView(false);
+  $("custom-folder").textContent = pluginState.folder;
+  const ul = $("custom-files");
+  ul.replaceChildren();
+  if (!pluginState.files.length) {
+    ul.append(Object.assign(document.createElement("li"), { className: "cf-empty",
+      textContent: "No custom functions yet. Click “New custom function” to write one." }));
+  }
+  for (const f of pluginState.files) {
+    const li = document.createElement("li");
+    li.append(icon(f.error ? "alert-triangle" : "puzzle"));
+    const body = document.createElement("div");
+    body.className = "cf-body";
+    body.append(Object.assign(document.createElement("span"), { className: "cf-name", textContent: f.name }));
+    body.append(Object.assign(document.createElement("span"), { className: "cf-funcs",
+      textContent: f.functions.length ? f.functions.join(" · ") : "(no functions loaded)" }));
+    if (!f.editable) body.append(Object.assign(document.createElement("span"),
+      { className: "cf-funcs", textContent: `Read-only, from ${f.folder}` }));
+    if (f.error) body.append(Object.assign(document.createElement("span"), { className: "cf-error", textContent: f.error }));
+    li.append(body);
+    if (f.editable) {
+      const edit = Object.assign(document.createElement("button"), { textContent: "Edit" });
+      edit.addEventListener("click", () => editCustomFile(f.name));
+      const del = Object.assign(document.createElement("button"), { textContent: "Delete" });
+      del.addEventListener("click", async () => {
+        if (del.dataset.confirm !== "1") { del.dataset.confirm = "1"; del.textContent = "Click again to delete"; return; }
+        try {
+          const data = await api(`/api/plugins/${encodeURIComponent(f.name)}`, { method: "DELETE" });
+          afterPluginChange(data);
+          setStatus(`Deleted ${f.name}`);
+        } catch (err) { showError(err.message); }
+      });
+      li.append(edit, del);
+    }
+    ul.append(li);
+  }
+}
+
+function newCustomFile() {
+  const names = new Set(pluginState.files.map((f) => f.name));
+  let name = "my_functions.py";
+  for (let i = 2; names.has(name); i++) name = `my_functions_${i}.py`;
+  openEditor(name, pluginState.template);
+}
+
+async function editCustomFile(name) {
+  try {
+    const data = await api(`/api/plugins/${encodeURIComponent(name)}`);
+    openEditor(name, data.source);
+  } catch (err) { showError(err.message); }
+}
+
+function openEditor(name, source) {
+  editingFile = name;
+  $("custom-name").value = name;
+  $("custom-source").value = source;
+  $("custom-error").hidden = true;
+  showCustomView(true);
+  $("custom-source").focus();
+}
+
+async function saveCustomFile() {
+  const name = $("custom-name").value.trim();
+  const err = $("custom-error");
+  try {
+    const data = await postJSON("/api/plugins", { name, source: $("custom-source").value });
+    afterPluginChange(data);
+    editingFile = name;
+    if (data.error) {
+      err.textContent = data.error;
+      err.hidden = false;
+      return;
+    }
+    err.hidden = true;
+    const file = pluginState.files.find((f) => f.name === name);
+    const n = file ? file.functions.length : 0;
+    setStatus(`Saved ${name}: ${n} custom function${n === 1 ? "" : "s"} loaded`);
+    renderCustomList();
+  } catch (e) {
+    err.textContent = e.message;
+    err.hidden = false;
+  }
+}
+
+// After custom functions change: new menus, toolbar buttons and recomputed images.
+function afterPluginChange(data) {
+  pluginState = data.plugins;
+  setOperations(data);
+  applyState(data);
+  if (!$("custom-list-view").hidden) renderCustomList();
+}
+
+$("custom-new").addEventListener("click", newCustomFile);
+$("custom-back").addEventListener("click", renderCustomList);
+$("custom-save").addEventListener("click", saveCustomFile);
+$("custom-reload").addEventListener("click", async () => {
+  try { afterPluginChange(await api("/api/plugins/reload", { method: "POST" })); setStatus("Custom functions reloaded"); }
+  catch (err) { showError(err.message); }
+});
+$("custom-source").addEventListener("keydown", (e) => {
+  const ta = e.target;
+  if (e.key === "Tab") {           // indent with four spaces instead of leaving the editor
+    e.preventDefault();
+    const { selectionStart: a, selectionEnd: b } = ta;
+    ta.setRangeText("    ", a, b, "end");
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); saveCustomFile(); }
+});
+
+// ------------------------------------------------------------------ actions
 const actions = {
   "open": () => $("file-input").click(),
-  "save": saveResult,
+  "save": () => openSaveDialog("step"),
+  "save-all": () => openSaveDialog("final"),
   "close": () => closeImage(state.activeId),
   "close-all": async () => applyState(await api("/api/images", { method: "DELETE" })),
   "copy-code": copyCode,
@@ -210,52 +544,129 @@ const actions = {
     const im = activeImage();
     if (im) applyState(await api(`/api/images/${im.id}/steps`, { method: "DELETE" }));
   },
+  "functions": () => openFunctionBrowser(),
+  "edit-code": () => startCodeEdit(),
+  "custom": () => openCustomDialog(false),
+  "new-custom": () => openCustomDialog(true),
+  "toggle-sidebar": () => togglePanel("sidebar"),
+  "toggle-code": () => togglePanel("code"),
+  "toggle-toolbar": () => togglePanel("toolbar"),
   "fit": () => { state.fit = true; drawCanvas(); },
   "actual": () => setZoom(1),
   "zoom-in": () => setZoom(currentZoom() * 1.25),
   "zoom-out": () => setZoom(currentZoom() / 1.25),
   "docs": () => {
     const st = selectedStep(activeImage());
-    window.open(state.ops[st ? st.op : "imread"].doc_url, "_blank", "noopener");
+    const url = state.ops[st ? st.op : "imread"]?.doc_url;
+    if (url) window.open(url, "_blank", "noopener");
+    else setStatus("No documentation link for this step");
   },
   "shortcuts": () => $("shortcuts").showModal(),
   "about": () => $("about").showModal(),
 };
 
-// ------------------------------------------------------------------ menus
+function runAction(name) {
+  closeMenus();
+  const fn = actions[name];
+  if (fn) Promise.resolve(fn()).catch((err) => showError(err.message));
+}
+
+// ------------------------------------------------------------------ menus and toolbar
+// Called at start and whenever custom functions change.
+function setOperations(data) {
+  state.allowCode = data.allow_code !== false;
+  $("edit-code-btn").hidden = !state.allowCode;
+  state.menus = data.menus;
+  state.ops = {};
+  for (const op of data.operations) state.ops[op.id] = op;
+  buildOperationMenus();
+  buildRibbon();
+}
+
+function opsOf(menu) {
+  return Object.values(state.ops).filter((o) => o.menu === menu && o.id !== "imread");
+}
+
+function menuItem(text, iconName, color, hint, onClick, title = "") {
+  const b = document.createElement("button");
+  b.title = title;
+  b.style.setProperty("--cat", color);
+  const left = document.createElement("span");
+  left.className = "mi-left";
+  left.append(icon(iconName), text);
+  const fn = Object.assign(document.createElement("span"), { className: "fn", textContent: hint });
+  b.append(left, fn);
+  b.addEventListener("click", (e) => { e.stopPropagation(); closeMenus(); onClick(); });
+  return b;
+}
+
 function buildOperationMenus() {
+  document.querySelectorAll(".menu.op-menu").forEach((m) => m.remove());
   const viewMenu = $("view-menu");
   for (const name of state.menus) {
     const menu = document.createElement("div");
-    menu.className = "menu";
+    menu.className = "menu op-menu";
     menu.dataset.menu = name;
-    const title = document.createElement("button");
-    title.className = "menu-title";
-    title.textContent = name;
+    const title = Object.assign(document.createElement("button"), { className: "menu-title", textContent: name });
     const items = document.createElement("div");
     items.className = "menu-items";
-    const ops = Object.values(state.ops).filter((o) => o.menu === name);
-    ops.forEach((op, i) => {
+    const color = menuColor(name);
+    opsOf(name).forEach((op, i) => {
       if (op.separator && i > 0) items.append(document.createElement("hr"));
-      const b = document.createElement("button");
-      b.title = op.summary;
-      const label = document.createElement("span");
-      const fn = document.createElement("span");
-      fn.className = "fn";
       if (op.id === "call") {
-        label.textContent = "Search all OpenCV functions…";
-        fn.textContent = "Ctrl+K";
-        b.addEventListener("click", () => { closeMenus(); openFunctionBrowser(); });
+        items.append(menuItem("Search all OpenCV functions…", "function", color, "Ctrl+K", openFunctionBrowser));
       } else {
-        label.textContent = op.title;
-        fn.textContent = op.function.split(" + ")[0].split(" / ")[0];
-        b.addEventListener("click", () => { closeMenus(); addStep(op.id); });
+        items.append(menuItem(op.title, op.icon, color, op.function.split(" + ")[0].split(" / ")[0],
+                              () => addStep(op.id), op.summary));
       }
-      b.append(label, fn);
-      items.append(b);
     });
+    if (name === "Functions") {
+      items.append(document.createElement("hr"));
+      items.append(menuItem("Custom functions…", "puzzle", CUSTOM_COLOR, "", () => runAction("custom"),
+                            "Your own operations written in Python"));
+      items.append(menuItem("New custom function…", "plus", CUSTOM_COLOR, "", () => runAction("new-custom")));
+    }
     menu.append(title, items);
     viewMenu.before(menu);
+    wireMenu(menu);
+  }
+}
+
+let ribbonTab = loadSetting("ribbon-tab") || "Image";
+
+function buildRibbon() {
+  const tabs = $("ribbon-tab-list");
+  tabs.replaceChildren();
+  if (!state.menus.includes(ribbonTab)) ribbonTab = state.menus[0];
+  for (const name of state.menus) {
+    const t = Object.assign(document.createElement("button"),
+      { className: "ribbon-tab" + (name === ribbonTab ? " active" : ""), textContent: name });
+    t.setAttribute("role", "tab");
+    t.style.setProperty("--cat", menuColor(name));
+    t.addEventListener("click", () => { ribbonTab = name; saveSetting("ribbon-tab", name); buildRibbon(); });
+    tabs.append(t);
+  }
+  const row = $("ribbon-buttons");
+  row.replaceChildren();
+  row.style.setProperty("--cat", menuColor(ribbonTab));
+  const button = (label, iconName, title, onClick) => {
+    const b = Object.assign(document.createElement("button"), { className: "rbtn", title });
+    b.append(icon(iconName), Object.assign(document.createElement("span"), { className: "rlabel", textContent: label }));
+    b.addEventListener("click", onClick);
+    return b;
+  };
+  opsOf(ribbonTab).forEach((op, i) => {
+    if (op.separator && i > 0) row.append(Object.assign(document.createElement("span"), { className: "rsep" }));
+    if (op.id === "call") {
+      row.append(button("Search functions", "function", "Search all OpenCV functions (Ctrl+K)", openFunctionBrowser));
+    } else {
+      row.append(button(op.title, op.icon, `${op.title} — ${op.function}\n${op.summary}`, () => addStep(op.id)));
+    }
+  });
+  if (ribbonTab === "Functions") {
+    row.append(Object.assign(document.createElement("span"), { className: "rsep" }));
+    row.append(button("Custom functions", "puzzle", "Your own operations written in Python", () => runAction("custom")));
+    row.append(button("New custom function", "plus", "Write a new operation in Python", () => runAction("new-custom")));
   }
 }
 
@@ -263,26 +674,33 @@ function closeMenus() {
   document.querySelectorAll(".menu.open").forEach((m) => m.classList.remove("open"));
 }
 
-function wireMenus() {
-  document.querySelectorAll(".menu").forEach((menu) => {
-    const title = menu.querySelector(".menu-title");
-    title.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const wasOpen = menu.classList.contains("open");
-      closeMenus();
-      if (!wasOpen) menu.classList.add("open");
-    });
-    title.addEventListener("mouseenter", () => {
-      if (document.querySelector(".menu.open") && !menu.classList.contains("open")) {
-        closeMenus();
-        menu.classList.add("open");
-      }
-    });
+function wireMenu(menu) {
+  const title = menu.querySelector(".menu-title");
+  title.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const wasOpen = menu.classList.contains("open");
+    closeMenus();
+    if (!wasOpen) menu.classList.add("open");
   });
+  title.addEventListener("mouseenter", () => {
+    if (document.querySelector(".menu.open") && !menu.classList.contains("open")) {
+      closeMenus();
+      menu.classList.add("open");
+    }
+  });
+}
+
+function wireStaticControls() {
+  document.querySelectorAll(".menu:not(.op-menu)").forEach(wireMenu);
   document.addEventListener("click", closeMenus);
   document.querySelectorAll("[data-action]").forEach((el) => {
-    el.addEventListener("click", () => { closeMenus(); actions[el.dataset.action]?.(); });
+    el.addEventListener("click", (e) => {
+      if (el.closest("form[method=dialog]")) return;
+      e.stopPropagation();
+      runAction(el.dataset.action);
+    });
   });
+  decorateIcons();
 }
 
 // ------------------------------------------------------------------ rendering
@@ -294,6 +712,11 @@ function render() {
   const selectionKey = im ? `${im.id}/${st.id}` : "";
   const selectionChanged = selectionKey !== lastSelectionKey;
   lastSelectionKey = selectionKey;
+  if (codeEdit && selectionChanged) {
+    codeEdit = null;
+    $("code-editor").hidden = true;
+    $("code").hidden = false;
+  }
 
   renderTabs();
   renderHistory();
@@ -344,6 +767,9 @@ function renderHistory() {
     const num = document.createElement("span");
     num.className = "h-num";
     num.textContent = i;
+    const op = state.ops[st.op];
+    const ic = icon(st.error ? "alert-triangle" : (op ? op.icon : "puzzle"));
+    ic.style.color = st.error ? "var(--danger)" : menuColor(op ? op.menu : "Custom");
     const body = document.createElement("span");
     body.className = "h-body";
     const title = document.createElement("span");
@@ -362,7 +788,7 @@ function renderHistory() {
       else if (i === 0) sub.append(` · ${im.filename}`);
     }
     body.append(title, sub);
-    li.append(num, body);
+    li.append(num, ic, body);
     if (i > 0) {
       const del = document.createElement("button");
       del.className = "h-del";
@@ -404,7 +830,7 @@ function renderParams() {
   paramsKey = key;
   paramControls = {};
   const op = state.ops[st.op];
-  $("params-title").textContent = `Step ${selectedIndex(im)}: ${st.op === "call" ? "OpenCV function" : op.title}`;
+  $("params-title").textContent = `Step ${selectedIndex(im)}: ${st.op === "call" ? "OpenCV function" : op ? op.title : st.title}`;
   box.replaceChildren();
 
   const err = document.createElement("div");
@@ -412,15 +838,23 @@ function renderParams() {
   err.className = "step-error";
   box.append(err);
   renderStepError(st);
+  if (!op) {
+    box.append(Object.assign(document.createElement("p"), { className: "muted",
+      textContent: "This custom function is not loaded. Restore its file or delete this step." }));
+    return;
+  }
   if (st.op === "call") { renderCallParams(box, im, st); return; }
+  if (st.op === "code") { renderCodeParams(box, im, st); return; }
 
   const head = document.createElement("p");
   head.className = "fn-head";
   const fn = document.createElement("code");
   fn.textContent = op.function;
-  const link = Object.assign(document.createElement("a"),
-    { href: op.doc_url, target: "_blank", rel: "noopener", textContent: "documentation" });
-  head.append(fn, ` — ${op.summary} `, link);
+  head.append(fn, ` — ${op.summary} `);
+  if (op.doc_url) {
+    head.append(Object.assign(document.createElement("a"),
+      { href: op.doc_url, target: "_blank", rel: "noopener", textContent: "documentation" }));
+  }
   box.append(head);
 
   if (!op.params.length) {
@@ -665,6 +1099,110 @@ function code(text) {
   return Object.assign(document.createElement("code"), { textContent: text });
 }
 
+// --- editing the Python code of a step ----------------------------------------------
+let codeEdit = null;   // { imageId, stepId } while the editor is open
+
+function renderCodeParams(box, im, st) {
+  const p = (text) => Object.assign(document.createElement("p"), { className: "fn-head", textContent: text });
+  box.append(p("Your own Python code. It runs with cv2, np and the results of earlier steps; " +
+                "the result image must be assigned to the output variable."));
+  const info = document.createElement("p");
+  info.className = "vars-hint";
+  info.append("Output variable: ", code(st.var), ". Earlier results: ");
+  st.names.forEach((n, i) => { if (i) info.append(", "); info.append(code(n)); });
+  box.append(info);
+  const btn = Object.assign(document.createElement("button"), { className: "primary" });
+  btn.append(icon("edit"), " Edit the code");
+  btn.addEventListener("click", () => startCodeEdit());
+  box.append(btn);
+}
+
+function stepCodeText(st) {
+  const span = state.spans[st.id];
+  if (!span) return "";
+  const lines = state.code.split("\n").slice(span[0], span[1] + 1);
+  while (lines.length && /^# (Step \d+:|Warning: this step failed)/.test(lines[0])) lines.shift();
+  return lines.join("\n");
+}
+
+function startCodeEdit() {
+  const im = activeImage();
+  const st = selectedStep(im);
+  if (!st) { showError("Open an image first (File → Open image…)."); return; }
+  if (!state.allowCode) { showError("Editing code is turned off (the studio was started with --no-code)."); return; }
+  if (selectedIndex(im) === 0) {
+    showError("The first step reads the image file. Select a later step to edit its code, " +
+              "or add a Python code step (Functions → Python code step).");
+    return;
+  }
+  if (document.body.classList.contains("no-code")) setPanel("code", true);
+  codeEdit = { imageId: im.id, stepId: st.id };
+  $("ce-step").textContent = `step ${selectedIndex(im)}: ${st.title}`;
+  $("ce-output").value = st.var;
+  const names = $("ce-names");
+  names.replaceChildren();
+  im.steps.slice(0, selectedIndex(im)).forEach((s, i) => { if (i) names.append(", "); names.append(code(s.var)); });
+  $("ce-text").value = stepCodeText(st);
+  $("code").hidden = true;
+  $("code-editor").hidden = false;
+  $("ce-text").focus();
+}
+
+function endCodeEdit() {
+  codeEdit = null;
+  $("code-editor").hidden = true;
+  $("code").hidden = false;
+  renderCode(true);
+}
+
+async function applyCodeEdit() {
+  if (!codeEdit) return;
+  const { imageId, stepId } = codeEdit;
+  try {
+    const data = await postJSON(`/api/images/${imageId}/steps/${stepId}/code`,
+                                { code: $("ce-text").value, output: $("ce-output").value.trim() });
+    codeEdit = null;
+    $("code-editor").hidden = true;
+    $("code").hidden = false;
+    applyState(data);
+    const im = state.images.find((i) => i.id === imageId);
+    const st = im && im.steps.find((s) => s.id === stepId);
+    if (st && st.error) showError(`Your code: ${st.error}`);
+    else setStatus("Code applied");
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+$("ce-apply").addEventListener("click", applyCodeEdit);
+$("ce-cancel").addEventListener("click", endCodeEdit);
+$("ce-text").addEventListener("keydown", (e) => {
+  if (e.key === "Tab") {
+    e.preventDefault();
+    e.target.setRangeText("    ", e.target.selectionStart, e.target.selectionEnd, "end");
+  } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    applyCodeEdit();
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    endCodeEdit();
+  }
+});
+
+// Clicking a line of the code selects the step it belongs to.
+$("code").addEventListener("click", (e) => {
+  const line = e.target.closest(".ln");
+  if (!line) return;
+  const index = [...$("code").children].indexOf(line);
+  const stepId = Object.keys(state.spans).find((id) => index >= state.spans[id][0] && index <= state.spans[id][1]);
+  if (!stepId) return;
+  const im = state.images.find((i) => i.steps.some((s) => s.id === stepId));
+  if (!im) return;
+  state.activeId = im.id;
+  state.selected[im.id] = stepId;
+  render();
+});
+
 // --- function browser -----------------------------------------------------------
 let functionList = null;
 let fnActive = 0;
@@ -678,7 +1216,7 @@ async function openFunctionBrowser() {
   $("fn-search").focus();
   if (!functionList) {
     try {
-      functionList = (await (await fetch("/api/functions")).json()).functions;
+      functionList = (await (await authFetch("/api/functions")).json()).functions;
     } catch (err) {
       showError("Could not load the list of functions.");
       dlg.close();
@@ -955,9 +1493,14 @@ document.addEventListener("keydown", (e) => {
     openFunctionBrowser();
     return;
   }
-  if (e.target.closest("input, select, textarea, dialog")) return;
   const mod = e.ctrlKey || e.metaKey;
   const key = e.key.toLowerCase();
+  if (mod && !e.target.closest("dialog")) {
+    if (key === "b") { e.preventDefault(); togglePanel("sidebar"); return; }
+    if (key === "j") { e.preventDefault(); togglePanel("code"); return; }
+    if (e.shiftKey && key === "t") { e.preventDefault(); togglePanel("toolbar"); return; }
+  }
+  if (e.target.closest("input, select, textarea, dialog")) return;
   if (mod && key === "o") { e.preventDefault(); actions.open(); return; }
   if (mod && key === "s") { e.preventDefault(); actions.save(); return; }
   if (mod && key === "z") { e.preventDefault(); actions.undo(); return; }
@@ -1002,16 +1545,13 @@ displaySel.addEventListener("change", () => {
 
 // ------------------------------------------------------------------ start
 (async function init() {
+  wireStaticControls();
   try {
-    const res = await fetch("/api/operations");
-    const data = await res.json();
-    state.menus = data.menus;
-    for (const op of data.operations) state.ops[op.id] = op;
-    buildOperationMenus();
-    wireMenus();
+    const res = await authFetch("/api/operations");
+    if (!res.ok) throw new Error((await res.json()).error || res.statusText);
+    setOperations(await res.json());
     await refresh();
   } catch (err) {
-    wireMenus();
     showError(`Could not reach the OpenCV Studio server: ${err.message}`);
   }
 })();

@@ -302,9 +302,11 @@ def test_http_api(color_png):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
 
+    token = server.RequestHandlerClass.token
+
     def call(path, data=None, method="GET", headers=None):
         req = urllib.request.Request(base + path, data=data, method=method,
-                                     headers=headers or {})
+                                     headers={"X-Studio-Token": token, **(headers or {})})
         return json.load(urllib.request.urlopen(req))
 
     try:
@@ -503,3 +505,235 @@ def test_catalog_has_every_function_type():
     assert len(cat) > 400
     assert "cv2.GaussianBlur" in cat and "cv2.imshow" not in cat and "cv2.imwrite" not in cat
     assert all(e["overloads"] for e in cat.values())
+
+
+# ---------------------------------------------------------------- security
+def test_api_requires_the_session_token(color_png):
+    server = make_server(port=0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    base = f"http://127.0.0.1:{port}"
+    token = server.RequestHandlerClass.token
+    try:
+        for path, method, data in [("/api/state", "GET", None), ("/api/images", "POST", color_png),
+                                   ("/api/plugins", "POST", b'{"name": "x.py", "source": ""}')]:
+            req = urllib.request.Request(base + path, data=data, method=method)
+            with pytest.raises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(req)
+            assert e.value.code == 403
+        # wrong Host header (DNS rebinding) is refused even with the token
+        req = urllib.request.Request(base + "/api/state",
+                                     headers={"X-Studio-Token": token, "Host": f"evil.com:{port}"})
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(req)
+        # the page itself carries the token
+        html = urllib.request.urlopen(base + "/").read().decode()
+        assert token in html
+    finally:
+        server.shutdown()
+
+
+# ---------------------------------------------------------------- saving
+@pytest.mark.parametrize("ext", [f["ext"] for f in __import__("opencv_studio.export",
+                                                               fromlist=["x"]).formats()])
+def test_save_formats(ext):
+    from opencv_studio import export
+    for img in [make_test_image(), cv2.cvtColor(make_test_image(), cv2.COLOR_BGR2BGRA),
+                (cv2.cvtColor(make_test_image(), cv2.COLOR_BGR2GRAY).astype(np.uint16) * 200),
+                np.linspace(0, 1, 160 * 120, dtype=np.float32).reshape(120, 160)]:
+        data = export.encode(img, ext, None)
+        back = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_UNCHANGED)
+        assert back is not None and back.shape[:2] == img.shape[:2]
+        spec = next(f for f in export.formats() if f["ext"] == ext)
+        if back.ndim == 3 and back.shape[2] == 4:
+            assert spec["keeps_alpha"]
+        if back.dtype == np.uint16:
+            assert spec["keeps_16bit"]
+
+
+def test_save_all_zip(color_png):
+    import io, zipfile
+    server = make_server(port=0)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    token = server.RequestHandlerClass.token
+    try:
+        req = urllib.request.Request(f"{base}/api/images", data=color_png, method="POST",
+                                     headers={"X-Studio-Token": token, "X-Filename": "page.png"})
+        img_id = json.load(urllib.request.urlopen(req))["opened"]
+        req = urllib.request.Request(f"{base}/api/images/{img_id}/steps", method="POST",
+                                     data=b'{"op": "cvtcolor"}', headers={"X-Studio-Token": token})
+        state = json.load(urllib.request.urlopen(req))
+        step_id = state["selected"]
+        jpg = urllib.request.urlopen(f"{base}/api/images/{img_id}/steps/{step_id}/save"
+                                     f"?format=jpg&quality=80&t={token}").read()
+        assert jpg[:2] == b"\xff\xd8"
+        z = urllib.request.urlopen(f"{base}/api/save-all?format=webp&scope=steps&image={img_id}"
+                                   f"&t={token}").read()
+        names = zipfile.ZipFile(io.BytesIO(z)).namelist()
+        assert names == ["00_page.webp", "01_gray.webp", "opencv_studio_code.py"]
+    finally:
+        server.shutdown()
+
+
+# ---------------------------------------------------------------- custom functions
+PLUGIN = """
+import cv2
+import numpy as np
+
+from opencv_studio import Choice, Param, custom_operation
+
+LEVELS_DEFAULT = 4   # module-level constant used by the function
+
+
+def _helper(img, step):
+    return (img // step) * step
+
+
+@custom_operation(title="Posterize", menu="My tools", icon="palette",
+                  params=[Param("levels", "Levels", "int", LEVELS_DEFAULT, min=2, max=32),
+                          Param("mode", "Mode", "choice", "all", choices=[
+                              Choice("all", "All channels"), Choice("first", "First channel")]),
+                          Param("tint", "Tint", "color", [255, 0, 0])])
+def posterize(img, levels, mode, tint):
+    out = _helper(img, 256 // levels)
+    if mode == "first" and out.ndim == 3:
+        out = out.copy()
+        out[:, :, 1:] = img[:, :, 1:]
+    count = int(len(np.unique(out)))
+    return out, {"Distinct values": count}
+
+
+@custom_operation(title="Needs colour", params=[])
+def needs_colour(img):
+    if img.ndim != 3:
+        raise ValueError("Needs a colour image.")
+    return img
+"""
+
+
+@pytest.fixture
+def plugin_dir(tmp_path, monkeypatch):
+    from opencv_studio import plugins
+    folder = tmp_path / "plugins"
+    folder.mkdir()
+    monkeypatch.setattr(plugins, "DEFAULT_DIR", folder)
+    yield folder
+    plugins.unload_all()
+
+
+def test_custom_function_appears_and_matches_generated_code(plugin_dir, color_png, tmp_path):
+    from opencv_studio import plugins
+    from opencv_studio.operations import MENUS
+    pf = plugins.save_file("my_tools.py", PLUGIN)
+    assert pf.error is None and set(pf.op_ids) == {"custom_posterize", "custom_needs_colour"}
+    assert "My tools" in MENUS and "Custom" in MENUS
+    s = Session()
+    doc = s.add("test image.png", color_png)
+    st = s.add_step(doc.id, "custom_posterize", {"levels": 3, "mode": "first", "tint": "#00ff00"})
+    assert st.extra["Distinct values"] > 1
+    ns, code, _ = run_generated(s, tmp_path, color_png)
+    assert "@custom_operation" not in code and "opencv_studio" not in code
+    assert "def posterize(img, levels, mode, tint):" in code and "LEVELS_DEFAULT = 4" in code
+    assert "posterize(test_image, levels=3, mode='first', tint=(0, 255, 0))" in code
+    assert_matches(s, ns, code)
+
+
+def test_custom_function_errors_are_shown(plugin_dir, color_png):
+    from opencv_studio import plugins
+    plugins.save_file("my_tools.py", PLUGIN)
+    s = Session()
+    doc = s.add("photo.png", color_png)
+    s.add_step(doc.id, "cvtcolor")
+    with pytest.raises(OpError, match="Needs colour: Needs a colour image"):
+        s.add_step(doc.id, "custom_needs_colour")
+    pf = plugins.save_file("broken.py", "import cv2\nfrom opencv_studio import custom_operation\n"
+                                        "x = 1 / 0\n")
+    assert "ZeroDivisionError" in pf.error
+    with pytest.raises(OpError, match="Syntax error"):
+        plugins.save_file("bad.py", "def (:\n")
+    with pytest.raises(OpError, match="file name"):
+        plugins.save_file("../evil.py", "x = 1")
+
+
+def test_removed_custom_function_marks_step(plugin_dir, color_png):
+    from opencv_studio import plugins
+    plugins.save_file("my_tools.py", PLUGIN)
+    s = Session()
+    doc = s.add("photo.png", color_png)
+    st = s.add_step(doc.id, "custom_posterize")
+    plugins.delete_file("my_tools.py")
+    s.recompute_all()
+    assert "no longer loaded" in st.error
+    generate_script(s.ordered_docs())    # still produces a script
+    s.session_dict = [s.doc_dict(d) for d in s.images.values()]   # and browser state
+
+
+def test_template_is_a_working_custom_function(plugin_dir, color_png, tmp_path):
+    from opencv_studio import plugins
+    pf = plugins.save_file("my_functions.py", plugins.TEMPLATE)
+    assert pf.error is None
+    s = Session()
+    doc = s.add("test image.png", color_png)
+    s.add_step(doc.id, "custom_sepia", {"strength": 0.8})
+    ns, code, _ = run_generated(s, tmp_path, color_png)
+    assert_matches(s, ns, code)
+
+
+# ---------------------------------------------------------------- editing the Python code
+def test_edit_step_code_matches_script(color_png, tmp_path):
+    s = Session()
+    doc = s.add("test image.png", color_png)
+    gray = s.add_step(doc.id, "cvtcolor")
+    blur = s.add_step(doc.id, "gaussian_blur")
+    edges = s.add_step(doc.id, "canny")
+    # The user edits the blur step's code: a different kernel, plus a line of their own.
+    s.set_step_code(doc.id, blur.id,
+                    "blurred = cv2.GaussianBlur(gray, (9, 9), 0)\n"
+                    "blurred = cv2.addWeighted(blurred, 0.5, test_image[:, :, 1], 0.5, 0)\n"
+                    "print('mean', blurred.mean())",
+                    "blurred")
+    assert blur.op_id == "code" and blur.error is None and "mean" in blur.extra["Printed"]
+    assert edges.error is None            # later steps were recomputed with the new code
+    ns, code, _ = run_generated(s, tmp_path, color_png)
+    assert "cv2.GaussianBlur(gray, (9, 9), 0)" in code
+    assert_matches(s, ns, code)
+
+
+def test_code_step_errors_point_to_the_line(color_png):
+    s = Session()
+    doc = s.add("photo.png", color_png)
+    st = s.add_step(doc.id, "code")
+    assert st.error is None and st.var == "my_result"     # the starter code works
+    s.set_step_code(doc.id, st.id, "x = 1\ny = photo.shape[\n", "my_result")
+    assert st.error.startswith("Syntax error on line 2")
+    s.set_step_code(doc.id, st.id, "a1 = photo\nmy_result = cv2.GaussianBlur(a1, (4, 4), 0)", "my_result")
+    assert st.error.startswith("Line 2: error") or st.error.startswith("Line 2:")
+    s.set_step_code(doc.id, st.id, "z = 3", "my_result")
+    assert "must assign the result to 'my_result'" in st.error
+    s.set_step_code(doc.id, st.id, "my_result = 5", "my_result")
+    assert "must be an image" in st.error
+    with pytest.raises(OpError):
+        s.set_step_code(doc.id, st.id, "x = 1", "not valid")
+    with pytest.raises(OpError, match="first step"):
+        s.set_step_code(doc.id, doc.steps[0].id, "x = 1", "x")
+
+
+def test_code_cannot_change_earlier_results(color_png):
+    s = Session()
+    doc = s.add("photo.png", color_png)
+    before = doc.steps[0].output.copy()
+    s.add_step(doc.id, "code", {"code": "photo[:] = 0\nmy_result = photo", "output": "my_result"})
+    assert np.array_equal(doc.steps[0].output, before)
+
+
+def test_no_code_option(color_png):
+    from opencv_studio.operations import pycode
+    pycode.SETTINGS["allow_code"] = False
+    try:
+        s = Session()
+        doc = s.add("photo.png", color_png)
+        st = s.add_step(doc.id, "code")
+        assert "turned off" in st.error
+    finally:
+        pycode.SETTINGS["allow_code"] = True

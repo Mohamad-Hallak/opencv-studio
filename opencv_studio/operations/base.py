@@ -176,6 +176,7 @@ class Operation:
     channel_names: Optional[Callable[[dict], list]] = None
     separator: bool = False            # draw a line above this item in the menu
     wants_context: bool = False        # run() also receives context= (earlier results)
+    icon: str = ""                     # Tabler icon name (see opencv_studio/icons.py)
 
     # -- parameters --------------------------------------------------------
     def defaults(self, shape: tuple) -> dict:
@@ -222,6 +223,7 @@ class Operation:
         return {
             "id": self.id, "title": self.title, "menu": self.menu,
             "function": self.function, "doc_url": self.doc_url,
-            "summary": self.summary, "separator": self.separator,
+            "summary": self.summary, "separator": self.separator, "icon": self.icon,
+            "custom": getattr(self, "plugin_file", None) is not None,
             "params": [p.to_dict() for p in self.params],
         }

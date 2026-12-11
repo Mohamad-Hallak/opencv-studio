@@ -8,9 +8,10 @@ workbench, similar in spirit to an image editor: you choose an operation from a
 menu, adjust its parameters, see the result immediately, and read (or export)
 the exact Python code that produces it.
 
-> **Version 0.3** — 64 hand-written operations with explanations, plus access to
+> **Version 0.4** — 64 hand-written operations with explanations, access to
 > **every** OpenCV function of the installed version (about 450 in OpenCV 4.11,
-> 800 with the contrib modules).
+> 800 with the contrib modules), **your own custom functions**, and **editable
+> Python code** for every step.
 
 ## Features
 
@@ -38,7 +39,21 @@ the exact Python code that produces it.
   Result panel shows the shape, data type and value range, plus results such as
   the number of contours, the threshold Otsu chose or the text of a QR code.
 - **Compare.** Hold the Space bar to see the input of the selected step.
-- Several images in tabs, drag and drop, zoom, save any result as PNG.
+- **Edit the code.** Click *Edit code* (or a line of the code panel) and change the
+  Python code of any step; the step becomes a *Python code step* and runs your
+  code. You can also add an empty code step and write anything you like.
+- **Custom functions.** Write your own operation as a normal Python function with
+  one decorator (*Functions → New custom function…*). It appears in the menus and
+  the toolbar with controls for its parameters, and its source code is included
+  in the exported script.
+- **Toolbar with icons.** A command toolbar in the style of CAD programs: one tab
+  per menu, one coloured icon per operation. Menus have icons too.
+- **Flexible layout.** Close or resize the side panel (Ctrl+B), the code panel
+  (Ctrl+J) and the toolbar (Ctrl+Shift+T); drag the bars between panels.
+- **Save in many formats.** PNG, JPEG, WebP, TIFF, BMP, JPEG 2000 and AVIF (when
+  your OpenCV supports it), with quality settings, the matching `cv2.imwrite`
+  code, and a ZIP of all results or of every step.
+- Several images in tabs, drag and drop, zoom.
 
 ## Operations
 
@@ -53,7 +68,8 @@ the exact Python code that produces it.
 | **Detect** | Find contours · Shapes around contours (bounding boxes, rotated rectangles, circles, hulls, polygons) · Connected components · Lines and circles (Hough) · Corners (Shi-Tomasi, Harris) · Keypoints (ORB, SIFT, ...) · Faces, eyes, bodies (Haar cascades) · QR codes |
 | **Combine** | Blend · Add or subtract · Absolute difference · Bitwise AND/OR/XOR · Apply mask · Inpaint · Template matching |
 | **Draw** | Rectangle · Circle · Line or arrow · Text |
-| **Functions** | Any other OpenCV function |
+| **Functions** | Any other OpenCV function · Python code step · Custom functions |
+| **Custom** | Your own functions (any menu name you choose) |
 
 ## Install and run
 
@@ -64,7 +80,9 @@ pip install -e .
 opencv-studio            # or: python -m opencv_studio
 ```
 
-A browser tab opens at `http://127.0.0.1:8765/`. Options: `--port 9000`, `--no-browser`.
+A browser tab opens at `http://127.0.0.1:8765/`. Options: `--port 9000`, `--no-browser`,
+`--plugins FOLDER` (extra folder of custom functions), `--no-code` (turn off code
+editing, e.g. on a shared classroom server).
 
 From Python or a Jupyter notebook:
 
@@ -83,7 +101,9 @@ Works with OpenCV 4.x and 5.x. To get the extra modules (`ximgproc`, `xphoto`,
 
 | Key | Action |
 |---|---|
-| Ctrl+O / Ctrl+S | Open image / save the selected result |
+| Ctrl+O / Ctrl+S | Open image / save the result (choose the format) |
+| Ctrl+Enter | Apply edited code |
+| Ctrl+B / Ctrl+J / Ctrl+Shift+T | Side panel / code panel / toolbar |
 | Ctrl+K | Search all OpenCV functions |
 | Ctrl+Z | Undo the last step |
 | Delete | Delete the selected step |
@@ -107,8 +127,20 @@ real OpenCV, so the generated code behaves exactly like the studio.
 | `opencv_studio/safe_eval.py` | Safely evaluates the argument values typed for any function |
 | `opencv_studio/session.py` | Open images, their pipelines, and references between images |
 | `opencv_studio/codegen.py` | Turns the pipelines into a Python script |
+| `opencv_studio/plugins.py` | Custom functions: the decorator, loading and editing |
+| `opencv_studio/operations/pycode.py` | Python code steps (edited code) |
+| `opencv_studio/export.py` | Saving in different image formats |
+| `opencv_studio/icons.py`, `tools/build_icons.py` | Icon names and the script that bundles them |
 | `opencv_studio/server.py` | HTTP server, JSON API and `launch()` |
 | `opencv_studio/static/` | The browser interface |
+
+### Security
+
+The studio runs on your own computer and listens only on `127.0.0.1`. Every
+request must carry a random token that is written into the studio's page, and
+the Host header is checked, so other websites you visit cannot send commands to
+it. Python code steps and custom functions run Python code on your computer, just
+like a Jupyter notebook; start the studio with `--no-code` to turn them off.
 
 ### Safety of the "any function" tool
 
@@ -122,7 +154,40 @@ Limitations: functions that need OpenCV objects as arguments (for example a list
 of keypoints from a detector object) cannot be built from typed values; use the
 hand-written operations or the exported code for those.
 
-## Adding a hand-written operation
+## Writing a custom function
+
+Custom functions are the easiest way to contribute: no change to the studio is
+needed. Use *Functions → New custom function…*, or put a `.py` file in
+`~/.opencv_studio/plugins` (or a folder given with `--plugins`):
+
+```python
+import cv2
+import numpy as np
+from opencv_studio import Param, custom_operation
+
+@custom_operation(
+    title="Sepia tone", menu="Custom", icon="color-filter",
+    summary="Gives the photo a warm brown tone.",
+    params=[Param("strength", "Strength", "float", 1.0, min=0, max=1, step=0.05)],
+)
+def sepia(img, strength):
+    if img.ndim != 3:
+        raise ValueError("Sepia needs a colour (BGR) image.")   # shown to the user
+    kernel = np.array([[0.131, 0.534, 0.272],
+                       [0.168, 0.686, 0.349],
+                       [0.189, 0.769, 0.393]])
+    return cv2.addWeighted(img, 1 - strength, cv2.transform(img, kernel), strength, 0)
+```
+
+The function receives the input image and one keyword argument per parameter and
+returns the result image, or `(image, {"Label": value})` to show values in the
+Result panel. Parameter types: `int`, `float`, `bool`, `choice`, `text`, `color`
+and `image` (a second image). `icon` is a [Tabler icon](https://tabler.io/icons)
+name from `opencv_studio/icons.py`. The exported script contains your file's code
+(without the decorator), so it runs without OpenCV Studio. Share the `.py` file to
+share your functions.
+
+## Adding a hand-written operation to the studio
 
 Every operation is described once, as an `Operation`. The menus and parameter
 panels are built from these descriptions, so no front-end work is needed.
@@ -169,4 +234,5 @@ pytest
 
 ## License
 
-Apache License 2.0 (see `LICENSE`).
+Apache License 2.0 (see `LICENSE`). Icons: [Tabler Icons](https://tabler.io/icons),
+MIT License (see `opencv_studio/static/ICONS-LICENSE.txt`).

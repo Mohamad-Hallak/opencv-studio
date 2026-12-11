@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 
 from .catalog import build_catalog
-from .operations import OpError, channels, get_operation
+from .operations import OPERATIONS, OpError, channels, get_operation
 
 # Names used inside the generated code; step variables must not overwrite them.
 RESERVED = {
@@ -196,12 +196,22 @@ class Session:
         with self.lock:
             self.images.clear()
 
+    def recompute_all(self) -> None:
+        """Run every pipeline again (e.g. after custom functions were reloaded)."""
+        with self.lock:
+            self.assign_names()
+            for doc in self.ordered_docs():
+                self._compute(doc, 1)
+            self.assign_names()
+
     # ============================================================ steps
     def add_step(self, image_id: str, op_id: str, params: Optional[dict] = None,
                  after: Optional[str] = None) -> Step:
         """Insert a step after step ``after`` (default: at the end)."""
         with self.lock:
             doc = self.get(image_id)
+            if op_id not in OPERATIONS:
+                raise OpError(f"Unknown operation: {op_id}")
             op = get_operation(op_id)
             if op_id == "imread":
                 raise OpError("Use File → Open image… to open another image.")
@@ -210,17 +220,25 @@ class Session:
             if source is None:
                 raise OpError("The selected step has no result to work on. Fix or "
                               "delete the failed step first.")
+            params = dict(params or {})
+            if op_id == "code" and not params.get("code"):
+                prev = doc.steps[idx - 1].var
+                params = {"output": params.get("output") or "my_result",
+                          "code": f"# Write any Python here. cv2, np and earlier results "
+                                  f"({prev}, ...) are available.\n"
+                                  f"# Assign the result image to the output variable.\n"
+                                  f"{params.get('output') or 'my_result'} = {prev}.copy()\n"}
             step = Step(id=uuid.uuid4().hex[:8], op_id=op_id,
-                        params=op.clean(params or {}, source.shape))
+                        params=op.clean(params, source.shape))
             for p in image_params(op):
                 if not step.params.get(p.name):
                     step.params[p.name] = self._default_ref(doc, idx, p.prefer)
             doc.steps.insert(idx, step)
             self.assign_names()
             self._compute(doc, idx)
-            # Do not keep a step that cannot run. A call step is kept, because its
-            # arguments are filled in afterwards in the parameter panel.
-            if step.error and op_id != "call":
+            # Do not keep a step that cannot run. Call and code steps are kept, because
+            # they are completed afterwards in the parameter panel or code editor.
+            if step.error and op_id not in ("call", "code"):
                 doc.steps.pop(idx)
                 self.assign_names()
                 self._compute(doc, idx)
@@ -244,6 +262,24 @@ class Session:
                 step.params = old
                 self._compute(doc, idx)
                 raise OpError(doc.steps[0].error or "Could not read the image")
+            self.assign_names()
+            self._propagate(doc)
+            return step
+
+    def set_step_code(self, image_id: str, step_id: str, code: str, output: str) -> Step:
+        """Replace a step by a Python code step (or change the code of one)."""
+        with self.lock:
+            doc = self.get(image_id)
+            idx = doc.index(step_id)
+            if idx == 0:
+                raise OpError("The first step reads the image file. Edit the code of a later "
+                              "step, or add a Python code step after it.")
+            op = get_operation("code")
+            step = doc.steps[idx]
+            step.op_id = "code"
+            step.params = op.clean({"code": code, "output": output}, step.input_shape or (1, 1))
+            self.assign_names()
+            self._compute(doc, idx)
             self.assign_names()
             self._propagate(doc)
             return step
@@ -416,9 +452,14 @@ class Session:
     # ============================================================ names
     def assign_names(self) -> None:
         """Give every step a unique, readable Python variable name."""
-        taken = set(RESERVED)
+        taken = set(RESERVED) | {getattr(op, "plugin_function", "") for op in OPERATIONS.values()}
         for doc in self.images.values():
             for i, st in enumerate(doc.steps):
+                if st.op_id == "code":
+                    # The user's code assigns this exact name, so it is not changed.
+                    st.var = st.params.get("output") or "my_result"
+                    taken.add(st.var)
+                    continue
                 if i == 0:
                     base = sanitize(PurePath(doc.filename).stem)
                 else:
@@ -442,6 +483,9 @@ class Session:
             choices = [{"value": ref, "label": label}
                        for ref, label, _ in self.image_choices(doc, idx)]
             d["image_choices"] = choices
+        if st.op_id in ("call", "code"):
+            d["names"] = [s.var for s in doc.steps[:idx] if s.output is not None]
+            d["input_var"] = doc.steps[idx - 1].var if idx > 0 else ""
         if st.op_id == "call":
             entry = build_catalog().get(st.params.get("function"))
             d["call"] = entry
