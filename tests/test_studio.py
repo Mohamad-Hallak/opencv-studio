@@ -323,6 +323,7 @@ def test_http_api(color_png):
     try:
         ops = call("/api/operations")
         assert len(ops["operations"]) == len(OPERATIONS) and "Filter" in ops["menus"]
+        assert len(ops["menus"]) == 7
 
         state = call("/api/images", color_png, "POST", {"X-Filename": "blue%20sky.png"})
         img_id = state["opened"]
@@ -748,3 +749,63 @@ def test_no_code_option(color_png):
         assert "turned off" in st.error
     finally:
         pycode.SETTINGS["allow_code"] = True
+
+
+
+# ---------------------------------------------------------------- reordering and undo / redo
+def test_move_step_changes_the_order_and_the_code(color_png, tmp_path):
+    s = Session()
+    doc = s.add("test image.png", color_png)
+    gray = s.add_step(doc.id, "cvtcolor")
+    blur = s.add_step(doc.id, "gaussian_blur")
+    canny = s.add_step(doc.id, "canny")
+    s.move_step(doc.id, canny.id, 2)                  # Canny before the blur
+    assert [st.op_id for st in doc.steps] == ["imread", "cvtcolor", "canny", "gaussian_blur"]
+    ns, code, _ = run_generated(s, tmp_path, color_png)
+    assert code.index("cv2.Canny(gray") < code.index("cv2.GaussianBlur(edges")
+    assert_matches(s, ns, code)
+    with pytest.raises(OpError):
+        s.move_step(doc.id, doc.steps[0].id, 2)
+
+
+def test_undo_redo_every_kind_of_change(color_png):
+    s = Session()
+    doc = s.add("photo.png", color_png)
+    gray = s.add_step(doc.id, "cvtcolor")
+    blur = s.add_step(doc.id, "gaussian_blur", {"ksize": 3})
+    for k in (5, 7, 9, 11):                           # dragging a slider: one undo entry
+        s.update_step(doc.id, blur.id, {"ksize": k})
+    s.move_step(doc.id, blur.id, 1)
+    s.set_step_code(doc.id, gray.id, "gray = cv2.cvtColor(blurred, cv2.COLOR_BGR2GRAY)", "gray")
+    s.delete_step(doc.id, gray.id)
+    states = lambda: [(st.op_id, dict(st.params)) for st in doc.steps]
+    final = states()
+    assert s.history()["undo"] == "Delete Python code step"
+    assert s.undo() == "Delete Python code step" and doc.steps[2].op_id == "code"
+    assert s.undo() == "Edit code" and doc.steps[2].op_id == "cvtcolor"
+    assert s.undo() == "Move step" and [st.op_id for st in doc.steps][1:] == ["cvtcolor", "gaussian_blur"]
+    assert s.undo() == "Change Gaussian blur" and doc.steps[2].params["ksize"] == 3
+    assert all(st.error is None and st.output is not None for st in doc.steps)
+    for _ in range(4):
+        s.redo()
+    assert states() == final and doc.steps[1].params["ksize"] == 11
+    with pytest.raises(OpError, match="Nothing to redo"):
+        s.redo()
+    s.undo()
+    s.add_step(doc.id, "invert")                     # a new change clears the redo list
+    assert s.history()["redo"] is None
+
+
+def test_undo_open_and_close_images(color_png):
+    s = Session()
+    a = s.add("a.png", color_png)
+    b = s.add("b.png", color_png)
+    s.add_step(b.id, "blend", {"other": f"{a.id}:{a.steps[0].id}"})
+    s.remove(a.id)
+    assert b.steps[1].error
+    s.undo()                                          # a is open again, the blend works
+    assert a.id in s.images and b.steps[1].error is None
+    s.undo(); s.undo(); s.undo()
+    assert not s.images
+    with pytest.raises(OpError, match="Nothing to undo"):
+        s.undo()

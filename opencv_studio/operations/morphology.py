@@ -26,7 +26,8 @@ def _kernel(shape, ksize):
 
 
 ERODE = Operation(
-    id="erode", title="Erode", menu="Morphology", function="cv2.erode", doc_url=DOC,
+    id="erode", title="Erode", menu="Threshold", function="cv2.erode", doc_url=DOC,
+    separator=True,
     summary="Shrinks white regions: a pixel stays white only if the whole kernel "
             "around it is white. Removes small white noise.",
     params=[_SHAPE, _KSIZE, _ITER],
@@ -38,7 +39,7 @@ ERODE = Operation(
 )
 
 DILATE = Operation(
-    id="dilate", title="Dilate", menu="Morphology", function="cv2.dilate", doc_url=DOC,
+    id="dilate", title="Dilate", menu="Threshold", function="cv2.dilate", doc_url=DOC,
     summary="Grows white regions: a pixel becomes white if any pixel under the "
             "kernel is white. Fills small holes and joins broken parts.",
     params=[_SHAPE, _KSIZE, _ITER],
@@ -58,8 +59,8 @@ _OPS = {
 }
 
 MORPH_EX = Operation(
-    id="morphology_ex", title="Opening, closing and more", menu="Morphology",
-    function="cv2.morphologyEx", doc_url=DOC, separator=True,
+    id="morphology_ex", title="Opening, closing and more", menu="Threshold",
+    function="cv2.morphologyEx", doc_url=DOC,
     summary="Combinations of erosion and dilation.",
     params=[Param("op", "Operation", "choice", "MORPH_OPEN",
                   choices=[Choice(k, v[0], v[1]) for k, v in _OPS.items()]),
@@ -86,7 +87,7 @@ def _need_binary(img, p):
 
 
 DISTANCE = Operation(
-    id="distance_transform", title="Distance transform", menu="Morphology",
+    id="distance_transform", title="Distance transform", menu="Threshold",
     function="cv2.distanceTransform", doc_url="https://docs.opencv.org/4.x/d7/d1b/group__imgproc__misc.html",
     separator=True,
     summary="For every white pixel, the distance to the nearest black pixel. Bright "

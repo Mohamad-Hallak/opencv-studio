@@ -53,8 +53,8 @@ def _rect(img, x1, y1, x2, y2, color, thickness):
 
 
 RECTANGLE = Operation(
-    id="draw_rectangle", title="Rectangle", menu="Draw", function="cv2.rectangle",
-    doc_url=DOC, summary="Draws a rectangle from corner (x1, y1) to corner (x2, y2).",
+    id="draw_rectangle", title="Rectangle", menu="Combine & Draw", function="cv2.rectangle",
+    doc_url=DOC, separator=True, summary="Draws a rectangle from corner (x1, y1) to corner (x2, y2).",
     params=[_x("x1", "x1 (left)", lambda sh: sh[1] // 4), _y("y1", "y1 (top)", lambda sh: sh[0] // 4),
             _x("x2", "x2 (right)", lambda sh: sh[1] * 3 // 4),
             _y("y2", "y2 (bottom)", lambda sh: sh[0] * 3 // 4), _COLOR, _thickness()],
@@ -72,7 +72,7 @@ def _circle(img, cx, cy, radius, color, thickness):
 
 
 CIRCLE = Operation(
-    id="draw_circle", title="Circle", menu="Draw", function="cv2.circle", doc_url=DOC,
+    id="draw_circle", title="Circle", menu="Combine & Draw", function="cv2.circle", doc_url=DOC,
     summary="Draws a circle with the given centre and radius.",
     params=[_x("cx", "Centre x", lambda sh: sh[1] // 2), _y("cy", "Centre y", lambda sh: sh[0] // 2),
             Param("radius", "Radius", "int", lambda sh: max(1, min(sh[:2]) // 4), min=1,
@@ -93,7 +93,7 @@ def _line(img, x1, y1, x2, y2, color, thickness, arrow):
 
 
 LINE = Operation(
-    id="draw_line", title="Line or arrow", menu="Draw", function="cv2.line", doc_url=DOC,
+    id="draw_line", title="Line or arrow", menu="Combine & Draw", function="cv2.line", doc_url=DOC,
     summary="Draws a straight line (or an arrow) between two points.",
     params=[_x("x1", "x1", lambda sh: sh[1] // 8), _y("y1", "y1", lambda sh: sh[0] // 8),
             _x("x2", "x2", lambda sh: sh[1] * 7 // 8), _y("y2", "y2", lambda sh: sh[0] * 7 // 8),
@@ -124,8 +124,7 @@ def _text(img, text, x, y, fontFace, fontScale, color, thickness):
 
 
 TEXT = Operation(
-    id="draw_text", title="Text", menu="Draw", function="cv2.putText", doc_url=DOC,
-    separator=True,
+    id="draw_text", title="Text", menu="Combine & Draw", function="cv2.putText", doc_url=DOC,
     summary="Writes text; (x, y) is the bottom-left corner of the first letter. "
             "OpenCV's built-in fonts support English letters only.",
     params=[Param("text", "Text", "text", "OpenCV"),

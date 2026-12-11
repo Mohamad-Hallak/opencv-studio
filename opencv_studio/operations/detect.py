@@ -26,7 +26,7 @@ def _need_8bit(what):
 
 
 CANNY = Operation(
-    id="canny", title="Canny edges", menu="Edges", function="cv2.Canny", doc_url=DOC_FEATURE,
+    id="canny", title="Canny edges", menu="Detect", function="cv2.Canny", doc_url=DOC_FEATURE,
     summary="The classic edge detector. Gradients above threshold2 are edges; gradients "
             "between the thresholds are kept only if connected to a strong edge.",
     params=[
@@ -76,7 +76,7 @@ def _sobel_code(s, d, p, i):
 
 
 SOBEL = Operation(
-    id="sobel", title="Sobel gradient", menu="Edges", function="cv2.Sobel",
+    id="sobel", title="Sobel gradient", menu="Detect", function="cv2.Sobel",
     doc_url=DOC_FILTER,
     summary="First derivative of the image: bright where brightness changes quickly. "
             "Computed in 64-bit floats (CV_64F) so negative slopes are not lost, then "
@@ -95,7 +95,7 @@ SOBEL = Operation(
 )
 
 LAPLACIAN = Operation(
-    id="laplacian", title="Laplacian", menu="Edges", function="cv2.Laplacian",
+    id="laplacian", title="Laplacian", menu="Detect", function="cv2.Laplacian",
     doc_url=DOC_FILTER,
     summary="Second derivative of the image; responds to edges in all directions. "
             "Very sensitive to noise, so blur first.",
@@ -129,7 +129,7 @@ def _scharr_code(s, d, p, i):
 
 
 SCHARR = Operation(
-    id="scharr", title="Scharr gradient", menu="Edges", function="cv2.Scharr",
+    id="scharr", title="Scharr gradient", menu="Detect", function="cv2.Scharr",
     doc_url=DOC_FILTER,
     summary="Like Sobel with a 3 × 3 kernel, but more accurate for diagonal edges.",
     params=[Param("direction", "Direction", "choice", "magnitude", choices=[
@@ -156,7 +156,7 @@ def _contours(img, mode, method, thickness):
 
 CONTOURS = Operation(
     id="contours", title="Find contours", menu="Detect",
-    function="cv2.findContours + cv2.drawContours", doc_url=DOC_SHAPE,
+    function="cv2.findContours + cv2.drawContours", doc_url=DOC_SHAPE, separator=True,
     summary="Finds the outlines of the white shapes in a binary image and draws them "
             "in green. Contours are the basis for counting, measuring and "
             "segmenting objects (for example characters in handwriting).",

@@ -26,6 +26,8 @@ POST   /api/images/<id>/steps                   add a step {"op", "params"?, "af
 DELETE /api/images/<id>/steps                   remove all steps except reading the image
 POST   /api/images/<id>/steps/<sid>             change parameters {"params": {...}}
 POST   /api/images/<id>/steps/<sid>/code        replace the step by edited code {"code", "output"}
+POST   /api/images/<id>/steps/<sid>/move        move a step {"to": index}
+POST   /api/undo, /api/redo                     undo / redo the last change
 DELETE /api/images/<id>/steps/<sid>             delete a step
 GET    /api/images/<id>/steps/<sid>/display.png the step's result for the viewer
 GET    /api/images/<id>/steps/<sid>/download.png the step's result as a file
@@ -104,6 +106,7 @@ class StudioHandler(BaseHTTPRequestHandler):
                 "code": code,
                 "spans": spans,
                 "opencv_version": cv2.__version__,
+                "history": self.session.history(),
             }
         if extra:
             state.update(extra)
@@ -195,6 +198,13 @@ class StudioHandler(BaseHTTPRequestHandler):
             self.session.recompute_all()
             return self._json({**self._plugins_state(), "saved": pf.path.name,
                                "error": pf.error, **self._state()})
+        if parts in (["api", "undo"], ["api", "redo"]):
+            label = s.undo() if parts[1] == "undo" else s.redo()
+            return self._json(self._state({"done": label}))
+        if (len(parts) == 6 and parts[:2] == ["api", "images"] and parts[3] == "steps"
+                and parts[5] == "move"):
+            s.move_step(parts[2], parts[4], int(self._json_body().get("to", 1)))
+            return self._json(self._state())
         if parts == ["api", "plugins", "reload"]:
             plugins.load_all()
             self.session.recompute_all()

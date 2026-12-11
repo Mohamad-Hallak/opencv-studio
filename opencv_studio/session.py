@@ -12,10 +12,13 @@ are recomputed too; references that would create a loop are not offered.
 
 from __future__ import annotations
 
+import copy
+import functools
 import itertools
 import keyword
 import re
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import PurePath
@@ -102,6 +105,40 @@ def image_params(op) -> list:
     return [p for p in op.params if p.type == "image"]
 
 
+# ----------------------------------------------------------------- undo / redo
+MAX_HISTORY = 100
+COALESCE_SECONDS = 2.0   # slider changes to one step within this time are one undo entry
+
+
+@dataclass
+class Snapshot:
+    label: str
+    docs: list   # [{"id", "filename", "data", "steps": [(id, op_id, params)]}]
+
+
+def recorded(label, coalesce: bool = False):
+    """Make a Session method undoable: remember the state before it runs."""
+    def decorate(method):
+        @functools.wraps(method)
+        def wrapper(self, *args, **kwargs):
+            with self.lock:
+                text = label(self, *args, **kwargs) if callable(label) else label
+                before = self._snapshot(text)
+                result = method(self, *args, **kwargs)      # an error records nothing
+                key = (method.__name__,) + tuple(args[:2]) if coalesce else None
+                self._commit(before, key)
+                return result
+        return wrapper
+    return decorate
+
+
+def _op_title(op_id: str) -> str:
+    try:
+        return get_operation(op_id).title
+    except KeyError:
+        return op_id
+
+
 @dataclass
 class Step:
     id: str
@@ -159,8 +196,13 @@ class Session:
     def __init__(self) -> None:
         self.images: dict = {}
         self.lock = threading.RLock()
+        self.undo_stack: list = []
+        self.redo_stack: list = []
+        self._last_key = None
+        self._last_time = 0.0
 
     # ============================================================ images
+    @recorded(lambda self, filename, data: f"Open {PurePath(filename).name}")
     def add(self, filename: str, data: bytes) -> ImageDoc:
         with self.lock:
             op = get_operation("imread")
@@ -183,6 +225,7 @@ class Session:
         except KeyError:
             raise KeyError(f"No open image with id {image_id}") from None
 
+    @recorded("Close image")
     def remove(self, image_id: str) -> None:
         with self.lock:
             dependents = self._dependents(image_id)
@@ -192,6 +235,7 @@ class Session:
                 if doc.id in dependents:
                     self._compute(doc, 0)
 
+    @recorded("Close all images")
     def clear(self) -> None:
         with self.lock:
             self.images.clear()
@@ -205,6 +249,7 @@ class Session:
             self.assign_names()
 
     # ============================================================ steps
+    @recorded(lambda self, image_id, op_id, *a, **k: f"Add {_op_title(op_id)}")
     def add_step(self, image_id: str, op_id: str, params: Optional[dict] = None,
                  after: Optional[str] = None) -> Step:
         """Insert a step after step ``after`` (default: at the end)."""
@@ -247,6 +292,8 @@ class Session:
             self._propagate(doc)
             return step
 
+    @recorded(lambda self, image_id, step_id, params: "Change " + _op_title(
+        self.get(image_id).steps[self.get(image_id).index(step_id)].op_id), coalesce=True)
     def update_step(self, image_id: str, step_id: str, params: dict) -> Step:
         with self.lock:
             doc = self.get(image_id)
@@ -266,6 +313,7 @@ class Session:
             self._propagate(doc)
             return step
 
+    @recorded("Edit code", coalesce=True)
     def set_step_code(self, image_id: str, step_id: str, code: str, output: str) -> Step:
         """Replace a step by a Python code step (or change the code of one)."""
         with self.lock:
@@ -284,6 +332,8 @@ class Session:
             self._propagate(doc)
             return step
 
+    @recorded(lambda self, image_id, step_id: "Delete " + _op_title(
+        self.get(image_id).steps[self.get(image_id).index(step_id)].op_id))
     def delete_step(self, image_id: str, step_id: str) -> None:
         with self.lock:
             doc = self.get(image_id)
@@ -297,12 +347,101 @@ class Session:
             self.assign_names()
             self._propagate(doc)
 
+    @recorded("Remove all steps")
     def clear_steps(self, image_id: str) -> None:
         with self.lock:
             doc = self.get(image_id)
             del doc.steps[1:]
             self.assign_names()
             self._propagate(doc)
+
+    @recorded("Move step")
+    def move_step(self, image_id: str, step_id: str, to_index: int) -> None:
+        """Move a step to position ``to_index`` (1 = right after reading the image)."""
+        with self.lock:
+            doc = self.get(image_id)
+            idx = doc.index(step_id)
+            if idx == 0:
+                raise OpError("The first step reads the image and always stays first.")
+            to_index = max(1, min(int(to_index), len(doc.steps) - 1))
+            if to_index == idx:
+                return
+            doc.steps.insert(to_index, doc.steps.pop(idx))
+            self.assign_names()
+            self._compute(doc, min(idx, to_index))
+            self.assign_names()
+            self._propagate(doc)
+
+    # ============================================================ undo / redo
+    def _snapshot(self, label: str) -> Snapshot:
+        return Snapshot(label, [{
+            "id": d.id, "filename": d.filename, "data": d.data,
+            "steps": [(st.id, st.op_id, copy.deepcopy(st.params)) for st in d.steps],
+        } for d in self.images.values()])
+
+    def _commit(self, before: Snapshot, key=None) -> None:
+        now = time.monotonic()
+        same_action = key is not None and key == self._last_key
+        self._last_key, last_time, self._last_time = key, self._last_time, now
+        if same_action and now - last_time < COALESCE_SECONDS:
+            return                       # e.g. dragging a slider: keep the first snapshot
+        self.undo_stack.append(before)
+        del self.undo_stack[:-MAX_HISTORY]
+        self.redo_stack.clear()
+
+    def undo(self) -> str:
+        with self.lock:
+            if not self.undo_stack:
+                raise OpError("Nothing to undo.")
+            entry = self.undo_stack.pop()
+            self.redo_stack.append(self._snapshot(entry.label))
+            self._restore(entry)
+            return entry.label
+
+    def redo(self) -> str:
+        with self.lock:
+            if not self.redo_stack:
+                raise OpError("Nothing to redo.")
+            entry = self.redo_stack.pop()
+            self.undo_stack.append(self._snapshot(entry.label))
+            self._restore(entry)
+            return entry.label
+
+    def history(self) -> dict:
+        return {"undo": self.undo_stack[-1].label if self.undo_stack else None,
+                "redo": self.redo_stack[-1].label if self.redo_stack else None}
+
+    def _restore(self, snap: Snapshot) -> None:
+        """Return to a snapshot, recomputing only what changed."""
+        self._last_key = None
+        old, new, changed = self.images, {}, {}
+        for d in snap.docs:
+            saved = [(sid, op, copy.deepcopy(params)) for sid, op, params in d["steps"]]
+            doc = old.get(d["id"])
+            if doc is None:
+                doc = ImageDoc(id=d["id"], filename=d["filename"], data=d["data"])
+                doc.steps = [Step(id=sid, op_id=op, params=params) for sid, op, params in saved]
+                changed[doc.id] = 0
+            else:
+                current = [(st.id, st.op_id, st.params) for st in doc.steps]
+                if current != saved:
+                    first = next((i for i, (a, b) in enumerate(zip(current, saved)) if a != b),
+                                 min(len(current), len(saved)))
+                    doc.steps = doc.steps[:first] + [Step(id=sid, op_id=op, params=params)
+                                                     for sid, op, params in saved[first:]]
+                    changed[doc.id] = first
+            new[doc.id] = doc
+        removed = set(old) - set(new)
+        self.images = new
+        self.assign_names()
+        touched = set(changed) | removed
+        for doc in self.ordered_docs():
+            start = changed.get(doc.id)
+            if any(self._depends_on(doc.id, t) for t in touched if t != doc.id):
+                start = 0
+            if start is not None and start < len(doc.steps):
+                self._compute(doc, start)
+        self.assign_names()
 
     # ============================================================ references
     def lookup(self, ref: Optional[str]):

@@ -13,8 +13,7 @@ from .base import Choice, OpError, Operation, Param, channels
 
 # Order of the menus in the menu bar (File, Edit, View and Help are built in).
 # Custom functions may add menus; they are placed before "Functions".
-MENUS = ["Image", "Color", "Filter", "Threshold", "Morphology", "Edges", "Detect",
-         "Combine", "Draw", "Functions"]
+MENUS = ["Image", "Color", "Filter", "Threshold", "Detect", "Combine & Draw", "Functions"]
 BUILTIN_MENUS = list(MENUS)
 
 OPERATIONS: dict = {}

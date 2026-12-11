@@ -8,17 +8,21 @@ workbench, similar in spirit to an image editor: you choose an operation from a
 menu, adjust its parameters, see the result immediately, and read (or export)
 the exact Python code that produces it.
 
-> **Version 0.4** — 64 hand-written operations with explanations, access to
+> **Version 0.5** — 65 hand-written operations with explanations, access to
 > **every** OpenCV function of the installed version (about 450 in OpenCV 4.11,
-> 800 with the contrib modules), **your own custom functions**, and **editable
-> Python code** for every step.
+> 800 with the contrib modules), **your own custom functions**, a **code panel you
+> can type into**, reordering of steps, and full **undo/redo**.
 
 ## Features
 
 - **Pipelines.** Every operation works on the result of the previous one. The
   **History** panel lists the steps; select any step to view its result, change
   its parameters (later steps update automatically), insert a new step after it,
-  or delete it.
+  delete it, or **drag it to a new position** (or Alt+↑ / Alt+↓).
+- **Undo and redo** every change — adding, deleting and moving steps, parameter
+  changes and code edits — with Ctrl+Z and Ctrl+Y, as many times as you like.
+- **One search box for everything** (top right, Ctrl+K): the studio's operations
+  with sliders and every function of your OpenCV.
 - **Two images.** Operations in the *Combine* menu (blend, difference, masks,
   template matching, inpainting) use a second image: any earlier step, or a step
   of another open image. If the sizes or channels differ, the second image is
@@ -39,15 +43,17 @@ the exact Python code that produces it.
   Result panel shows the shape, data type and value range, plus results such as
   the number of contours, the threshold Otsu chose or the text of a QR code.
 - **Compare.** Hold the Space bar to see the input of the selected step.
-- **Edit the code.** Click *Edit code* (or a line of the code panel) and change the
-  Python code of any step; the step becomes a *Python code step* and runs your
-  code. You can also add an empty code step and write anything you like.
+- **Type directly into the code.** The code panel is a real code editor (syntax
+  colours, line numbers, undo). Click into the code of any step and change it, as
+  in VS Code; the step runs your code when you press Ctrl+Enter or move to another
+  step (Esc cancels), and becomes a *Python code step*. Imports, reading the file
+  and the display code are protected. You can also add an empty code step.
 - **Custom functions.** Write your own operation as a normal Python function with
   one decorator (*Functions → New custom function…*). It appears in the menus and
   the toolbar with controls for its parameters, and its source code is included
   in the exported script.
-- **Toolbar with icons.** A command toolbar in the style of CAD programs: one tab
-  per menu, one coloured icon per operation. Menus have icons too.
+- **Toolbar with icons.** A command toolbar in the style of CAD programs: seven tabs,
+  one coloured icon per operation. The menu bar keeps only File, Edit, View and Help.
 - **Flexible layout.** Close or resize the side panel (Ctrl+B), the code panel
   (Ctrl+J) and the toolbar (Ctrl+Shift+T); drag the bars between panels.
 - **Save in many formats.** PNG, JPEG, WebP, TIFF, BMP, JPEG 2000 and AVIF (when
@@ -57,19 +63,16 @@ the exact Python code that produces it.
 
 ## Operations
 
-| Menu | Operations |
+| Toolbar tab | Operations |
 |---|---|
 | **Image** | Resize · Resize to exact size · Image pyramid · Rotate 90°/180° · Rotate by angle · Flip · Shift · Crop · Perspective correction · Add border |
 | **Color** | Convert colour space (Gray, HSV, Lab, YCrCb, HLS, RGB and back) · Extract channel · Brightness and contrast · Gamma correction · Normalize · Invert · Equalize histogram · CLAHE · Show histogram · Apply colour map |
 | **Filter** | Average, Gaussian, median and bilateral blur · Sharpen · Unsharp mask · Non-local means denoising · Edge-preserving smoothing · Detail enhancement · Stylization · Pencil sketch |
-| **Threshold** | Threshold (manual, Otsu, Triangle) · Adaptive threshold · Colour range mask (`inRange`) |
-| **Morphology** | Erode · Dilate · Opening, closing, gradient, top hat, black hat · Distance transform |
-| **Edges** | Canny · Sobel · Scharr · Laplacian |
-| **Detect** | Find contours · Shapes around contours (bounding boxes, rotated rectangles, circles, hulls, polygons) · Connected components · Lines and circles (Hough) · Corners (Shi-Tomasi, Harris) · Keypoints (ORB, SIFT, ...) · Faces with landmarks (YuNet) · Faces, eyes, bodies (Haar cascades) · QR codes |
-| **Combine** | Blend · Add or subtract · Absolute difference · Bitwise AND/OR/XOR · Apply mask · Inpaint · Template matching |
-| **Draw** | Rectangle · Circle · Line or arrow · Text |
+| **Threshold** | Threshold (manual, Otsu, Triangle) · Adaptive threshold · Colour range mask (`inRange`) · Erode · Dilate · Opening, closing, gradient, top hat, black hat · Distance transform |
+| **Detect** | Canny · Sobel · Scharr · Laplacian · Find contours · Shapes around contours · Connected components · Lines and circles (Hough) · Corners (Shi-Tomasi, Harris) · Keypoints (ORB, SIFT, ...) · Faces with landmarks (YuNet) · Faces, eyes, bodies (Haar cascades) · QR codes |
+| **Combine & Draw** | Blend · Add or subtract · Absolute difference · Bitwise AND/OR/XOR · Apply mask · Inpaint · Template matching · Rectangle · Circle · Line or arrow · Text |
 | **Functions** | Any other OpenCV function · Python code step · Custom functions |
-| **Custom** | Your own functions (any menu name you choose) |
+| *your own tabs* | Custom functions appear in the tab named by their `menu` |
 
 ## Install and run
 
@@ -113,10 +116,11 @@ pip install opencv-contrib-python-headless
 | Key | Action |
 |---|---|
 | Ctrl+O / Ctrl+S | Open image / save the result (choose the format) |
-| Ctrl+Enter | Apply edited code |
+| Ctrl+Enter / Esc | Run / cancel your edit in the code panel |
 | Ctrl+B / Ctrl+J / Ctrl+Shift+T | Side panel / code panel / toolbar |
-| Ctrl+K | Search all OpenCV functions |
-| Ctrl+Z | Undo the last step |
+| Ctrl+K | Search operations and all OpenCV functions |
+| Ctrl+Z / Ctrl+Y | Undo / redo (inside the code panel: undo / redo typing) |
+| Alt+↑ / Alt+↓ | Move the selected step up / down |
 | Delete | Delete the selected step |
 | ↑ / ↓ | Select the previous / next step |
 | Hold Space | Compare with the input of the selected step |
@@ -142,6 +146,7 @@ real OpenCV, so the generated code behaves exactly like the studio.
 | `opencv_studio/operations/pycode.py` | Python code steps (edited code) |
 | `opencv_studio/export.py` | Saving in different image formats |
 | `opencv_studio/icons.py`, `tools/build_icons.py` | Icon names and the script that bundles them |
+| `tools/editor/` | Source of the code editor (CodeMirror 6); `npm install && npm run build` writes `static/editor.bundle.js` |
 | `opencv_studio/server.py` | HTTP server, JSON API and `launch()` |
 | `opencv_studio/static/` | The browser interface |
 
@@ -246,6 +251,8 @@ pytest
 ## License
 
 Apache License 2.0 (see `LICENSE`). Icons: [Tabler Icons](https://tabler.io/icons),
-MIT License (see `opencv_studio/static/ICONS-LICENSE.txt`). Face model: YuNet from
+MIT License (see `opencv_studio/static/ICONS-LICENSE.txt`). Code editor:
+[CodeMirror](https://codemirror.net), MIT License (see
+`opencv_studio/static/EDITOR-LICENSES.txt`). Face model: YuNet from
 the [OpenCV model zoo](https://github.com/opencv/opencv_zoo), MIT License (see
 `opencv_studio/models/LICENSE-yunet.txt`).

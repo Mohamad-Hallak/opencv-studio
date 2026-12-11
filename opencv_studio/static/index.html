@@ -29,12 +29,18 @@
       <div class="menu" data-menu="Edit">
         <button class="menu-title">Edit</button>
         <div class="menu-items">
-          <button data-action="undo" data-icon="arrow-back-up">Undo last step<kbd>Ctrl+Z</kbd></button>
+          <button data-action="undo" data-icon="arrow-back-up" id="menu-undo">Undo<kbd>Ctrl+Z</kbd></button>
+          <button data-action="redo" data-icon="arrow-forward-up" id="menu-redo">Redo<kbd>Ctrl+Y</kbd></button>
+          <hr>
+          <button data-action="move-up" data-icon="arrow-up">Move step up<kbd>Alt+↑</kbd></button>
+          <button data-action="move-down" data-icon="arrow-down">Move step down<kbd>Alt+↓</kbd></button>
           <button data-action="delete-step" data-icon="trash">Delete selected step<kbd>Del</kbd></button>
           <button data-action="clear-steps" data-icon="clear-all">Remove all steps</button>
+          <hr>
+          <button data-action="custom" data-icon="puzzle">Custom functions…</button>
         </div>
       </div>
-      <!-- Operation menus (Image, Color, Filter, ...) are inserted here from the server. -->
+      <!-- Operations are in the toolbar below and in the search box on the right. -->
       <div class="menu" data-menu="View" id="view-menu">
         <button class="menu-title">View</button>
         <div class="menu-items">
@@ -58,6 +64,22 @@
       </div>
     </nav>
     <span class="spacer"></span>
+    <div class="search-box" id="search-box">
+      <svg class="icon"><use href="/static/icons.svg#ti-search"/></svg>
+      <input id="search-input" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Search operations and functions…" aria-label="Search operations and OpenCV functions">
+      <kbd class="search-kbd">Ctrl+K</kbd>
+      <div id="search-panel" class="search-panel" hidden>
+        <div class="search-head">
+          <span id="search-count" class="muted small"></span>
+          <span class="spacer"></span>
+          <label class="muted small"><input id="search-image-only" type="checkbox" checked>
+            Only functions that take an image</label>
+        </div>
+        <ol id="search-results" class="search-results" role="listbox"></ol>
+        <p class="muted small search-foot">↑ ↓ to choose · Enter to add after the selected step · Esc to close</p>
+      </div>
+    </div>
     <span id="cv-version" class="muted"></span>
   </header>
 
@@ -67,8 +89,8 @@
       <div class="ribbon-quick">
         <button class="qbtn" data-action="open" data-icon="folder-open" title="Open image (Ctrl+O)"></button>
         <button class="qbtn" data-action="save" data-icon="device-floppy" title="Save result as… (Ctrl+S)"></button>
-        <button class="qbtn" data-action="undo" data-icon="arrow-back-up" title="Undo last step (Ctrl+Z)"></button>
-        <button class="qbtn" data-action="functions" data-icon="function" title="Search all OpenCV functions (Ctrl+K)"></button>
+        <button class="qbtn" data-action="undo" data-icon="arrow-back-up" id="quick-undo" title="Undo (Ctrl+Z)"></button>
+        <button class="qbtn" data-action="redo" data-icon="arrow-forward-up" id="quick-redo" title="Redo (Ctrl+Y)"></button>
       </div>
       <div id="ribbon-tab-list" class="ribbon-tab-list"></div>
       <span class="spacer"></span>
@@ -128,32 +150,23 @@
     <section class="code-area" id="code-area">
       <div class="code-head">
         <h2>Python code</h2>
-        <label class="muted">Display with
+        <label class="muted" title="How the exported script shows the images">Show with
           <select id="display-mode">
             <option value="imshow">cv2.imshow (desktop)</option>
             <option value="matplotlib">matplotlib (notebook)</option>
           </select>
         </label>
+        <span id="code-hint" class="muted small">Click into a step's code to edit it.</span>
+        <span id="code-dirty" class="code-dirty" hidden title="The edit also runs when you leave the step">Edited ·
+          <button id="code-run" class="link-btn">Run (Ctrl+Enter)</button> ·
+          <button id="code-cancel" class="link-btn">Cancel (Esc)</button></span>
         <span class="spacer"></span>
-        <button id="edit-code-btn" data-action="edit-code" data-icon="edit"
-                title="Edit the Python code of the selected step">Edit code</button>
         <button data-action="copy-code" data-icon="copy">Copy</button>
         <button data-action="download-code" data-icon="download">Download .py</button>
         <button class="icon-btn" data-action="toggle-code" data-icon="layout-bottombar-collapse"
                 title="Close the code panel (Ctrl+J)" aria-label="Close the code panel"></button>
       </div>
-      <pre id="code" class="code" title="Click a line to select its step"></pre>
-      <div id="code-editor" class="code-editor-pane" hidden>
-        <div class="ce-head">
-          <span>Editing <b id="ce-step"></b></span>
-          <label class="muted">Result variable <input id="ce-output" type="text" spellcheck="false"></label>
-          <span class="muted small ce-names">Available: <span id="ce-names"></span></span>
-          <span class="spacer"></span>
-          <button id="ce-cancel">Cancel</button>
-          <button id="ce-apply" class="primary" title="Ctrl+Enter">Apply</button>
-        </div>
-        <textarea id="ce-text" class="code-editor ce-text" spellcheck="false"></textarea>
-      </div>
+      <div id="code-host" class="code-host"></div>
     </section>
   </main>
 
@@ -231,24 +244,8 @@
     <h2>About OpenCV Studio</h2>
     <p>Apply OpenCV functions through menus, adjust their parameters, and see the
        equivalent Python code as you work.</p>
-    <p class="muted">Version 0.4.1 — open source (Apache 2.0). Icons: Tabler Icons (MIT).</p>
+    <p class="muted">Version 0.5 — open source (Apache 2.0). Icons: Tabler Icons (MIT). Code editor: CodeMirror (MIT).</p>
     <form method="dialog"><button class="primary">Close</button></form>
-  </dialog>
-
-  <dialog id="functions" class="fn-dialog">
-    <div class="fn-dialog-head">
-      <h2>All OpenCV functions</h2>
-      <span id="fn-count" class="muted small"></span>
-      <span class="spacer"></span>
-      <form method="dialog"><button aria-label="Close">×</button></form>
-    </div>
-    <input id="fn-search" type="search" placeholder="Search by name or description, e.g. blur, contour, warp"
-           autocomplete="off" spellcheck="false">
-    <label class="muted small fn-filter"><input id="fn-image-only" type="checkbox" checked>
-      Only functions that take an image</label>
-    <ol id="fn-results" class="fn-results"></ol>
-    <p class="muted small">The function is added after the selected step. Type its arguments as
-      Python values in the Parameters panel.</p>
   </dialog>
 
   <dialog id="shortcuts">
@@ -256,12 +253,13 @@
     <dl class="info">
       <dt>Ctrl+O</dt><dd>Open image</dd>
       <dt>Ctrl+S</dt><dd>Save the result (choose the format)</dd>
-      <dt>Ctrl+K</dt><dd>Search all OpenCV functions</dd>
-      <dt>Ctrl+Z</dt><dd>Undo the last step</dd>
+      <dt>Ctrl+K</dt><dd>Search operations and all OpenCV functions</dd>
+      <dt>Ctrl+Z / Ctrl+Y</dt><dd>Undo / redo (in the code panel: undo / redo typing)</dd>
       <dt>Delete</dt><dd>Delete the selected step</dd>
       <dt>↑ / ↓</dt><dd>Select the previous / next step</dd>
+      <dt>Alt+↑ / Alt+↓</dt><dd>Move the selected step up / down (or drag it in History)</dd>
       <dt>Hold Space</dt><dd>Compare with the input of the selected step</dd>
-      <dt>Ctrl+Enter</dt><dd>Apply edited code</dd>
+      <dt>Ctrl+Enter</dt><dd>Run the edited code (Esc cancels the edit)</dd>
       <dt>Ctrl+B / Ctrl+J</dt><dd>Show or hide the side panel / code panel</dd>
       <dt>Ctrl+Shift+T</dt><dd>Show or hide the toolbar</dd>
       <dt>0 / 1</dt><dd>Fit to window / actual size</dd>
@@ -272,6 +270,7 @@
 
   <input id="file-input" type="file"
          accept="image/*,.tif,.tiff,.webp,.bmp,.pgm,.ppm,.pbm,.exr,.hdr,.jp2,.avif" multiple hidden>
+  <script src="/static/editor.bundle.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

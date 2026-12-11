@@ -58,6 +58,8 @@ const postJSON = (path, body) => api(path, {
 });
 
 function applyState(data) {
+  state.history = data.history || { undo: null, redo: null };
+  updateHistoryLabels();
   state.images = data.images;
   state.code = data.code;
   state.spans = data.spans || {};
@@ -162,6 +164,49 @@ async function deleteStep(im, step) {
     applyState(await api(`/api/images/${im.id}/steps/${step.id}`, { method: "DELETE" }));
     setStatus(`Deleted: ${step.title}`);
   } catch (err) { showError(err.message); }
+}
+
+async function undoRedo(which) {
+  const label = state.history?.[which];
+  if (!label) { setStatus(which === "undo" ? "Nothing to undo" : "Nothing to redo"); return; }
+  try {
+    const data = await api(`/api/${which}`, { method: "POST" });
+    applyState(data);
+    setStatus(`${which === "undo" ? "Undone" : "Redone"}: ${data.done}`);
+  } catch (err) { showError(err.message); }
+}
+
+function updateHistoryLabels() {
+  const h = state.history || {};
+  const set = (id, base, label, key) => {
+    const el = $(id);
+    if (!el) return;
+    el.title = label ? `${base}: ${label} (${key})` : `Nothing to ${base.toLowerCase()}`;
+    el.disabled = false;
+    el.classList.toggle("dim", !label);
+  };
+  set("quick-undo", "Undo", h.undo, "Ctrl+Z");
+  set("quick-redo", "Redo", h.redo, "Ctrl+Y");
+  const mu = $("menu-undo"), mr = $("menu-redo");
+  if (mu) mu.querySelector(".mi-left").lastChild.textContent = h.undo ? `Undo: ${h.undo}` : "Undo";
+  if (mr) mr.querySelector(".mi-left").lastChild.textContent = h.redo ? `Redo: ${h.redo}` : "Redo";
+}
+
+async function moveStep(im, step, to) {
+  try {
+    applyState(await postJSON(`/api/images/${im.id}/steps/${step.id}/move`, { to }));
+    setStatus(`Moved: ${step.title}`);
+  } catch (err) { showError(err.message); }
+}
+
+function moveSelected(delta) {
+  const im = activeImage();
+  if (!im) return;
+  const i = selectedIndex(im);
+  if (i === 0) { setStatus("The first step reads the image and always stays first."); return; }
+  const to = i + delta;
+  if (to < 1 || to >= im.steps.length) return;
+  moveStep(im, im.steps[i], to);
 }
 
 async function closeImage(id) {
@@ -534,18 +579,16 @@ const actions = {
   "close-all": async () => applyState(await api("/api/images", { method: "DELETE" })),
   "copy-code": copyCode,
   "download-code": downloadCode,
-  "undo": () => {
-    const im = activeImage();
-    if (im && im.steps.length > 1) deleteStep(im, im.steps[im.steps.length - 1]);
-    else setStatus("Nothing to undo");
-  },
+  "undo": () => undoRedo("undo"),
+  "redo": () => undoRedo("redo"),
+  "move-up": () => moveSelected(-1),
+  "move-down": () => moveSelected(1),
   "delete-step": () => { const im = activeImage(); if (im) deleteStep(im, selectedStep(im)); },
   "clear-steps": async () => {
     const im = activeImage();
     if (im) applyState(await api(`/api/images/${im.id}/steps`, { method: "DELETE" }));
   },
-  "functions": () => openFunctionBrowser(),
-  "edit-code": () => startCodeEdit(),
+  "functions": () => openSearch(),
   "custom": () => openCustomDialog(false),
   "new-custom": () => openCustomDialog(true),
   "toggle-sidebar": () => togglePanel("sidebar"),
@@ -571,65 +614,19 @@ function runAction(name) {
   if (fn) Promise.resolve(fn()).catch((err) => showError(err.message));
 }
 
-// ------------------------------------------------------------------ menus and toolbar
-// Called at start and whenever custom functions change.
+// ------------------------------------------------------------------ toolbar
+// Operations are offered in two places only: the toolbar tabs and the search box.
 function setOperations(data) {
   state.allowCode = data.allow_code !== false;
-  $("edit-code-btn").hidden = !state.allowCode;
+  showCodeDirty(false);
   state.menus = data.menus;
   state.ops = {};
   for (const op of data.operations) state.ops[op.id] = op;
-  buildOperationMenus();
   buildRibbon();
 }
 
 function opsOf(menu) {
   return Object.values(state.ops).filter((o) => o.menu === menu && o.id !== "imread");
-}
-
-function menuItem(text, iconName, color, hint, onClick, title = "") {
-  const b = document.createElement("button");
-  b.title = title;
-  b.style.setProperty("--cat", color);
-  const left = document.createElement("span");
-  left.className = "mi-left";
-  left.append(icon(iconName), text);
-  const fn = Object.assign(document.createElement("span"), { className: "fn", textContent: hint });
-  b.append(left, fn);
-  b.addEventListener("click", (e) => { e.stopPropagation(); closeMenus(); onClick(); });
-  return b;
-}
-
-function buildOperationMenus() {
-  document.querySelectorAll(".menu.op-menu").forEach((m) => m.remove());
-  const viewMenu = $("view-menu");
-  for (const name of state.menus) {
-    const menu = document.createElement("div");
-    menu.className = "menu op-menu";
-    menu.dataset.menu = name;
-    const title = Object.assign(document.createElement("button"), { className: "menu-title", textContent: name });
-    const items = document.createElement("div");
-    items.className = "menu-items";
-    const color = menuColor(name);
-    opsOf(name).forEach((op, i) => {
-      if (op.separator && i > 0) items.append(document.createElement("hr"));
-      if (op.id === "call") {
-        items.append(menuItem("Search all OpenCV functions…", "function", color, "Ctrl+K", openFunctionBrowser));
-      } else {
-        items.append(menuItem(op.title, op.icon, color, op.function.split(" + ")[0].split(" / ")[0],
-                              () => addStep(op.id), op.summary));
-      }
-    });
-    if (name === "Functions") {
-      items.append(document.createElement("hr"));
-      items.append(menuItem("Custom functions…", "puzzle", CUSTOM_COLOR, "", () => runAction("custom"),
-                            "Your own operations written in Python"));
-      items.append(menuItem("New custom function…", "plus", CUSTOM_COLOR, "", () => runAction("new-custom")));
-    }
-    menu.append(title, items);
-    viewMenu.before(menu);
-    wireMenu(menu);
-  }
 }
 
 let ribbonTab = loadSetting("ribbon-tab") || "Image";
@@ -658,7 +655,7 @@ function buildRibbon() {
   opsOf(ribbonTab).forEach((op, i) => {
     if (op.separator && i > 0) row.append(Object.assign(document.createElement("span"), { className: "rsep" }));
     if (op.id === "call") {
-      row.append(button("Search functions", "function", "Search all OpenCV functions (Ctrl+K)", openFunctionBrowser));
+      row.append(button("All OpenCV functions", "search", "Search all OpenCV functions (Ctrl+K)", () => openSearch()));
     } else {
       row.append(button(op.title, op.icon, `${op.title} — ${op.function}\n${op.summary}`, () => addStep(op.id)));
     }
@@ -712,11 +709,7 @@ function render() {
   const selectionKey = im ? `${im.id}/${st.id}` : "";
   const selectionChanged = selectionKey !== lastSelectionKey;
   lastSelectionKey = selectionKey;
-  if (codeEdit && selectionChanged) {
-    codeEdit = null;
-    $("code-editor").hidden = true;
-    $("code").hidden = false;
-  }
+
 
   renderTabs();
   renderHistory();
@@ -764,6 +757,38 @@ function renderHistory() {
   im.steps.forEach((st, i) => {
     const li = document.createElement("li");
     li.className = (i === sel ? "selected " : "") + (st.error ? "failed" : "");
+    const grip = document.createElement("span");
+    grip.className = "h-grip" + (i === 0 ? " none" : "");
+    grip.title = "Drag to move this step";
+    grip.append(icon("grip-vertical"));
+    if (i > 0) {
+      li.draggable = true;
+      li.addEventListener("dragstart", (e) => {
+        e.dataTransfer.setData("text/x-step", String(i));
+        e.dataTransfer.effectAllowed = "move";
+        li.classList.add("dragging");
+      });
+      li.addEventListener("dragend", () => li.classList.remove("dragging"));
+    }
+    li.addEventListener("dragover", (e) => {
+      if (!e.dataTransfer.types.includes("text/x-step")) return;
+      e.preventDefault();
+      const after = e.offsetY > li.clientHeight / 2 || i === 0;
+      li.classList.toggle("drop-after", after);
+      li.classList.toggle("drop-before", !after);
+    });
+    li.addEventListener("dragleave", () => li.classList.remove("drop-after", "drop-before"));
+    li.addEventListener("drop", (e) => {
+      const from = parseInt(e.dataTransfer.getData("text/x-step"), 10);
+      const after = li.classList.contains("drop-after");
+      li.classList.remove("drop-after", "drop-before");
+      if (Number.isNaN(from)) return;
+      e.preventDefault();
+      let to = after ? i + 1 : i;
+      if (from < to) to -= 1;
+      to = Math.max(1, to);
+      if (to !== from) moveStep(im, im.steps[from], to);
+    });
     const num = document.createElement("span");
     num.className = "h-num";
     num.textContent = i;
@@ -788,7 +813,7 @@ function renderHistory() {
       else if (i === 0) sub.append(` · ${im.filename}`);
     }
     body.append(title, sub);
-    li.append(num, ic, body);
+    li.append(grip, num, ic, body);
     if (i > 0) {
       const del = document.createElement("button");
       del.className = "h-del";
@@ -1099,9 +1124,7 @@ function code(text) {
   return Object.assign(document.createElement("code"), { textContent: text });
 }
 
-// --- editing the Python code of a step ----------------------------------------------
-let codeEdit = null;   // { imageId, stepId } while the editor is open
-
+// --- Python code steps ------------------------------------------------------------
 function renderCodeParams(box, im, st) {
   const p = (text) => Object.assign(document.createElement("p"), { className: "fn-head", textContent: text });
   box.append(p("Your own Python code. It runs with cv2, np and the results of earlier steps; " +
@@ -1113,176 +1136,137 @@ function renderCodeParams(box, im, st) {
   box.append(info);
   const btn = Object.assign(document.createElement("button"), { className: "primary" });
   btn.append(icon("edit"), " Edit the code");
-  btn.addEventListener("click", () => startCodeEdit());
+  btn.addEventListener("click", () => {
+    if (document.body.classList.contains("no-code")) setPanel("code", true);
+    codeEditor.focusStep(st.id);
+  });
   box.append(btn);
 }
 
-function stepCodeText(st) {
-  const span = state.spans[st.id];
-  if (!span) return "";
-  const lines = state.code.split("\n").slice(span[0], span[1] + 1);
-  while (lines.length && /^# (Step \d+:|Warning: this step failed)/.test(lines[0])) lines.shift();
-  return lines.join("\n");
-}
-
-function startCodeEdit() {
-  const im = activeImage();
-  const st = selectedStep(im);
-  if (!st) { showError("Open an image first (File → Open image…)."); return; }
-  if (!state.allowCode) { showError("Editing code is turned off (the studio was started with --no-code)."); return; }
-  if (selectedIndex(im) === 0) {
-    showError("The first step reads the image file. Select a later step to edit its code, " +
-              "or add a Python code step (Functions → Python code step).");
-    return;
-  }
-  if (document.body.classList.contains("no-code")) setPanel("code", true);
-  codeEdit = { imageId: im.id, stepId: st.id };
-  $("ce-step").textContent = `step ${selectedIndex(im)}: ${st.title}`;
-  $("ce-output").value = st.var;
-  const names = $("ce-names");
-  names.replaceChildren();
-  im.steps.slice(0, selectedIndex(im)).forEach((s, i) => { if (i) names.append(", "); names.append(code(s.var)); });
-  $("ce-text").value = stepCodeText(st);
-  $("code").hidden = true;
-  $("code-editor").hidden = false;
-  $("ce-text").focus();
-}
-
-function endCodeEdit() {
-  codeEdit = null;
-  $("code-editor").hidden = true;
-  $("code").hidden = false;
-  renderCode(true);
-}
-
-async function applyCodeEdit() {
-  if (!codeEdit) return;
-  const { imageId, stepId } = codeEdit;
-  try {
-    const data = await postJSON(`/api/images/${imageId}/steps/${stepId}/code`,
-                                { code: $("ce-text").value, output: $("ce-output").value.trim() });
-    codeEdit = null;
-    $("code-editor").hidden = true;
-    $("code").hidden = false;
-    applyState(data);
-    const im = state.images.find((i) => i.id === imageId);
-    const st = im && im.steps.find((s) => s.id === stepId);
-    if (st && st.error) showError(`Your code: ${st.error}`);
-    else setStatus("Code applied");
-  } catch (err) {
-    showError(err.message);
-  }
-}
-
-$("ce-apply").addEventListener("click", applyCodeEdit);
-$("ce-cancel").addEventListener("click", endCodeEdit);
-$("ce-text").addEventListener("keydown", (e) => {
-  if (e.key === "Tab") {
-    e.preventDefault();
-    e.target.setRangeText("    ", e.target.selectionStart, e.target.selectionEnd, "end");
-  } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-    e.preventDefault();
-    applyCodeEdit();
-  } else if (e.key === "Escape") {
-    e.preventDefault();
-    endCodeEdit();
-  }
-});
-
-// Clicking a line of the code selects the step it belongs to.
-$("code").addEventListener("click", (e) => {
-  const line = e.target.closest(".ln");
-  if (!line) return;
-  const index = [...$("code").children].indexOf(line);
-  const stepId = Object.keys(state.spans).find((id) => index >= state.spans[id][0] && index <= state.spans[id][1]);
-  if (!stepId) return;
-  const im = state.images.find((i) => i.steps.some((s) => s.id === stepId));
-  if (!im) return;
-  state.activeId = im.id;
-  state.selected[im.id] = stepId;
-  render();
-});
-
-// --- function browser -----------------------------------------------------------
+// --- search box: studio operations, commands and every OpenCV function ---------------
 let functionList = null;
-let fnActive = 0;
-let fnShown = [];
+let searchItems = [];
+let searchActive = 0;
 
-async function openFunctionBrowser() {
-  if (!activeImage()) { showError("Open an image first (File → Open image…)."); return; }
-  const dlg = $("functions");
-  $("fn-search").value = "";
-  dlg.showModal();
-  $("fn-search").focus();
+function searchCommands() {
+  return [
+    { kind: "command", title: "Python code step", sub: "Write your own Python code as a step",
+      icon: "code", menu: "Functions", run: () => addStep("code") },
+    { kind: "command", title: "Custom functions…", sub: "Your own operations written in Python",
+      icon: "puzzle", menu: "Custom", run: () => runAction("custom") },
+    { kind: "command", title: "New custom function…", sub: "Write a new operation in Python",
+      icon: "plus", menu: "Custom", run: () => runAction("new-custom") },
+  ];
+}
+
+async function openSearch(text) {
+  const input = $("search-input");
+  input.focus();
+  if (text !== undefined) input.value = text;
+  input.select();
+  $("search-panel").hidden = false;
+  renderSearch();
   if (!functionList) {
     try {
       functionList = (await (await authFetch("/api/functions")).json()).functions;
-    } catch (err) {
-      showError("Could not load the list of functions.");
-      dlg.close();
-      return;
-    }
+      renderSearch();
+    } catch { showError("Could not load the list of OpenCV functions."); }
   }
-  renderFunctionResults();
 }
 
-function renderFunctionResults() {
-  const q = $("fn-search").value.trim().toLowerCase();
-  const imageOnly = $("fn-image-only").checked;
-  let list = functionList.filter((f) => !imageOnly || f.takes_image);
-  if (q) {
-    const terms = q.split(/\s+/);
-    const score = (f) => {
-      const short = f.name.split(".").pop().toLowerCase();
-      if (short === q) return 0;
-      if (short.startsWith(q)) return 1;
-      if (short.includes(q)) return 2;
-      return 3;
-    };
-    list = list.filter((f) => terms.every((t) => `${f.name} ${f.brief}`.toLowerCase().includes(t)))
-      .sort((a, b) => score(a) - score(b) || a.name.length - b.name.length);
-  }
-  $("fn-count").textContent = `${list.length} of ${functionList.length} functions`;
-  fnShown = list.slice(0, 200);
-  fnActive = 0;
-  const ol = $("fn-results");
+function closeSearch() {
+  $("search-panel").hidden = true;
+}
+
+function renderSearch() {
+  const q = $("search-input").value.trim().toLowerCase();
+  const terms = q.split(/\s+/).filter(Boolean);
+  const imageOnly = $("search-image-only").checked;
+  const matches = (text) => terms.every((t) => text.toLowerCase().includes(t));
+  const score = (name) => {
+    const n = name.toLowerCase();
+    if (!q) return 3;
+    if (n === q) return 0;
+    if (n.startsWith(q)) return 1;
+    return n.includes(q) ? 2 : 3;
+  };
+
+  const studio = [...Object.values(state.ops).filter((o) => o.id !== "imread" && o.id !== "call" && o.id !== "code")
+    .map((o) => ({ kind: "op", title: o.title, sub: `${o.function} — ${o.summary}`, icon: o.icon, menu: o.menu,
+                   run: () => addStep(o.id), key: `${o.title} ${o.function} ${o.summary} ${o.menu}` })),
+    ...searchCommands().map((c) => ({ ...c, key: `${c.title} ${c.sub}` }))]
+    .filter((x) => matches(x.key))
+    .sort((a, b) => score(a.title) - score(b.title));
+  const fns = (functionList || [])
+    .filter((f) => (!imageOnly || f.takes_image) && matches(`${f.name} ${f.brief}`))
+    .sort((a, b) => score(a.name.split(".").pop()) - score(b.name.split(".").pop()) || a.name.length - b.name.length)
+    .map((f) => ({ kind: "fn", title: f.name, sub: f.brief || f.signature, icon: "function", menu: "Functions",
+                   run: () => addStep("call", { function: f.name }) }));
+
+  const shownStudio = q ? studio.slice(0, 12) : studio.slice(0, 8);
+  const shownFns = fns.slice(0, q ? 60 : 20);
+  searchItems = [...shownStudio, ...shownFns];
+  searchActive = 0;
+  $("search-count").textContent = functionList
+    ? `${studio.length} studio operations · ${fns.length} OpenCV functions`
+    : `${studio.length} studio operations · loading OpenCV functions…`;
+
+  const ol = $("search-results");
   ol.replaceChildren();
-  fnShown.forEach((f, i) => {
+  const group = (text) => ol.append(Object.assign(document.createElement("li"), { className: "group", textContent: text }));
+  const item = (x, i) => {
     const li = document.createElement("li");
-    li.className = i === 0 ? "active" : "";
-    li.title = f.signature;
-    li.append(Object.assign(document.createElement("span"), { className: "fn-name", textContent: f.name }),
-              Object.assign(document.createElement("span"), { className: "fn-brief", textContent: f.brief }));
-    li.addEventListener("click", () => pickFunction(f.name));
+    li.className = "item" + (i === 0 ? " active" : "");
+    li.setAttribute("role", "option");
+    li.style.setProperty("--cat", menuColor(x.menu));
+    const body = document.createElement("span");
+    body.className = "s-body";
+    const title = document.createElement("span");
+    title.className = "s-title";
+    if (x.kind === "fn") title.append(code(x.title)); else title.textContent = x.title;
+    body.append(title, Object.assign(document.createElement("span"), { className: "s-sub", textContent: x.sub }));
+    li.append(icon(x.icon), body,
+              Object.assign(document.createElement("span"), { className: "s-tag", textContent: x.kind === "fn" ? "cv2" : x.menu }));
+    li.addEventListener("mousedown", (e) => { e.preventDefault(); pickSearch(i); });
+    li.addEventListener("mousemove", () => setSearchActive(i));
     ol.append(li);
-  });
-  if (list.length > fnShown.length) {
-    ol.append(Object.assign(document.createElement("li"), { className: "fn-more",
-      textContent: `${list.length - fnShown.length} more — type to narrow the search` }));
-  }
+  };
+  if (shownStudio.length) group("Studio operations (with sliders)");
+  shownStudio.forEach((x, i) => item(x, i));
+  if (shownFns.length) group(`OpenCV functions${fns.length > shownFns.length ? ` (first ${shownFns.length} of ${fns.length})` : ""}`);
+  shownFns.forEach((x, i) => item(x, shownStudio.length + i));
+  if (!searchItems.length) group("Nothing found");
 }
 
-function moveFunctionSelection(delta) {
-  const items = [...$("fn-results").children].filter((li) => !li.classList.contains("fn-more"));
+function setSearchActive(i) {
+  const items = [...$("search-results").querySelectorAll(".item")];
   if (!items.length) return;
-  items[fnActive]?.classList.remove("active");
-  fnActive = Math.max(0, Math.min(items.length - 1, fnActive + delta));
-  items[fnActive].classList.add("active");
-  items[fnActive].scrollIntoView({ block: "nearest" });
+  items[searchActive]?.classList.remove("active");
+  searchActive = Math.max(0, Math.min(items.length - 1, i));
+  items[searchActive].classList.add("active");
+  items[searchActive].scrollIntoView({ block: "nearest" });
 }
 
-function pickFunction(name) {
-  $("functions").close();
-  addStep("call", { function: name });
+function pickSearch(i) {
+  const x = searchItems[i];
+  if (!x) return;
+  closeSearch();
+  $("search-input").value = "";
+  $("search-input").blur();
+  if (x.kind !== "command" && !activeImage()) { showError("Open an image first (File → Open image…)."); return; }
+  x.run();
 }
 
-$("fn-search").addEventListener("input", renderFunctionResults);
-$("fn-image-only").addEventListener("change", renderFunctionResults);
-$("fn-search").addEventListener("keydown", (e) => {
-  if (e.key === "ArrowDown") { e.preventDefault(); moveFunctionSelection(1); }
-  if (e.key === "ArrowUp") { e.preventDefault(); moveFunctionSelection(-1); }
-  if (e.key === "Enter" && fnShown[fnActive]) { e.preventDefault(); pickFunction(fnShown[fnActive].name); }
+$("search-input").addEventListener("focus", () => openSearch());
+$("search-input").addEventListener("input", renderSearch);
+$("search-image-only").addEventListener("change", renderSearch);
+$("search-input").addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown") { e.preventDefault(); setSearchActive(searchActive + 1); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); setSearchActive(searchActive - 1); }
+  else if (e.key === "Enter") { e.preventDefault(); pickSearch(searchActive); }
+  else if (e.key === "Escape") { e.preventDefault(); closeSearch(); e.target.blur(); }
 });
+document.addEventListener("mousedown", (e) => { if (!e.target.closest("#search-box")) closeSearch(); });
 
 // --- result information ------------------------------------------------------
 function formatBytes(n) {
@@ -1330,25 +1314,91 @@ function highlightLine(src) {
   return out + esc(src.slice(last));
 }
 
-function renderCode(scroll) {
-  const pre = $("code");
+// The code panel is an editor. Only the bodies of steps 1, 2, ... can be changed;
+// an edited step runs when the cursor leaves it, on Ctrl+Enter, or when the editor
+// loses focus, and then becomes a "Python code step".
+let originalBodies = {};   // step id -> code before editing
+
+function codeRegions() {
+  const lines = state.code.split("\n");
+  const starts = [];
+  let pos = 0;
+  for (const ln of lines) { starts.push(pos); pos += ln.length + 1; }
+  const regions = [];
+  originalBodies = {};
+  for (const im of state.images) {
+    im.steps.forEach((st, i) => {
+      const span = state.spans[st.id];
+      if (i === 0 || !span || !state.allowCode) return;
+      let first = span[0] + 1;
+      while (first <= span[1] && /^# (Warning: this step failed|\(no function chosen yet\))/.test(lines[first])) first++;
+      if (first > span[1]) first = span[1];
+      const from = starts[first], to = starts[span[1]] + lines[span[1]].length;
+      regions.push({ stepId: st.id, from, to });
+      originalBodies[st.id] = state.code.slice(from, to);
+    });
+  }
+  return regions;
+}
+
+let codeStale = false;
+function renderCode(scroll, force = false) {
   const st = selectedStep(activeImage());
-  const span = st ? state.spans[st.id] : null;
-  const lines = state.code.replace(/\n$/, "").split("\n");
-  pre.innerHTML = lines.map((ln, i) => {
-    const hl = span && i >= span[0] && i <= span[1] ? " hl" : "";
-    return `<span class="ln${hl}">${highlightLine(ln) || " "}</span>`;
-  }).join("");
-  if (scroll && span) {
-    const first = pre.children[span[0]];
-    if (first) {
-      const top = first.offsetTop - pre.offsetTop;
-      if (top < pre.scrollTop || top > pre.scrollTop + pre.clientHeight - 40) {
-        pre.scrollTop = Math.max(0, top - 30);
-      }
+  if (codeEditor.isDirty() && !force) { codeStale = true; codeEditor.select(st ? st.id : null, false); return; }
+  codeStale = false;
+  codeEditor.setContent(state.code, codeRegions(), st ? st.id : null);
+  codeEditor.select(st ? st.id : null, scroll);
+  showCodeDirty(false);
+}
+
+function showCodeDirty(dirty) {
+  $("code-dirty").hidden = !dirty;
+  $("code-hint").hidden = dirty || !state.allowCode;
+}
+
+function findStep(stepId) {
+  for (const im of state.images) {
+    const st = im.steps.find((s) => s.id === stepId);
+    if (st) return { im, st };
+  }
+  return null;
+}
+
+async function commitCode(edits) {
+  let data = null;
+  for (const e of edits) {
+    if (originalBodies[e.stepId] === e.code) continue;       // typed and changed back
+    const found = findStep(e.stepId);
+    if (!found) continue;
+    try {
+      data = await postJSON(`/api/images/${found.im.id}/steps/${e.stepId}/code`, { code: e.code, output: found.st.var });
+    } catch (err) {
+      showError(err.message);
     }
   }
+  if (data) {
+    applyState(data);
+    const errs = edits.map((e) => findStep(e.stepId)).filter((f) => f && f.st.error);
+    if (errs.length) showError(`Your code (step ${errs[0].im.steps.indexOf(errs[0].st)}): ${errs[0].st.error}`);
+    else setStatus("Code applied");
+  }
+  renderCode(false, true);
 }
+
+const codeEditor = window.StudioEditor.create($("code-host"), {
+  onCommit: commitCode,
+  onDirty: showCodeDirty,
+  onRevert: () => { renderCode(false, true); setStatus("Edit cancelled"); },
+  onCursorStep: (stepId) => {
+    const found = findStep(stepId);
+    if (!found) return;
+    state.activeId = found.im.id;
+    state.selected[found.im.id] = stepId;
+    render();
+  },
+});
+$("code-run").addEventListener("click", () => codeEditor.commit());
+$("code-cancel").addEventListener("click", () => { renderCode(false, true); setStatus("Edit cancelled"); });
 
 // ------------------------------------------------------------------ viewer
 // Which step is on screen: the selected one, its input while comparing, or the
@@ -1488,24 +1538,25 @@ $("toast").addEventListener("click", () => { $("toast").hidden = true; });
 
 // ------------------------------------------------------------------ keyboard
 document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-    e.preventDefault();
-    openFunctionBrowser();
-    return;
-  }
   const mod = e.ctrlKey || e.metaKey;
   const key = e.key.toLowerCase();
+  const inEditor = !!e.target.closest(".cm-editor");
+  if (mod && key === "k") { e.preventDefault(); openSearch(); return; }
   if (mod && !e.target.closest("dialog")) {
     if (key === "b") { e.preventDefault(); togglePanel("sidebar"); return; }
     if (key === "j") { e.preventDefault(); togglePanel("code"); return; }
     if (e.shiftKey && key === "t") { e.preventDefault(); togglePanel("toolbar"); return; }
   }
-  if (e.target.closest("input, select, textarea, dialog")) return;
+  // Inside the code editor, typing shortcuts (Ctrl+Z, Ctrl+Y, ...) belong to the editor.
+  if (inEditor || e.target.closest("input, select, textarea, dialog")) return;
   if (mod && key === "o") { e.preventDefault(); actions.open(); return; }
   if (mod && key === "s") { e.preventDefault(); actions.save(); return; }
+  if (mod && (key === "y" || (key === "z" && e.shiftKey))) { e.preventDefault(); actions.redo(); return; }
   if (mod && key === "z") { e.preventDefault(); actions.undo(); return; }
-  if (mod || e.altKey) return;
   const im = activeImage();
+  if (e.altKey && e.key === "ArrowUp") { e.preventDefault(); moveSelected(-1); return; }
+  if (e.altKey && e.key === "ArrowDown") { e.preventDefault(); moveSelected(1); return; }
+  if (mod || e.altKey) return;
   if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); actions["delete-step"](); return; }
   if (e.key === "ArrowUp" && im) { e.preventDefault(); selectStep(im, selectedIndex(im) - 1); return; }
   if (e.key === "ArrowDown" && im) { e.preventDefault(); selectStep(im, selectedIndex(im) + 1); return; }

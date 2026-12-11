@@ -68,7 +68,7 @@ def _two_image_op(id, title, function, summary, run_expr, code_expr, out_name,
         return "\n".join(lines)
 
     return Operation(
-        id=id, title=title, menu="Combine", function=function, doc_url=DOC_ARRAY,
+        id=id, title=title, menu="Combine & Draw", function=function, doc_url=DOC_ARRAY,
         summary=summary, params=[_other(), *extra_params], code=code, run=run,
         out_name=out_name, separator=separator)
 
@@ -147,7 +147,7 @@ def _apply_mask_code(s, d, p, info):
 
 
 APPLY_MASK = Operation(
-    id="apply_mask", title="Apply this mask to an image", menu="Combine",
+    id="apply_mask", title="Apply this mask to an image", menu="Combine & Draw",
     function="cv2.bitwise_and", doc_url=DOC_ARRAY,
     summary="Keeps the pixels of an image where this step (a mask) is white and makes "
             "the rest black. Typical use: Convert to HSV → Colour range mask → Apply mask "
@@ -176,7 +176,7 @@ def _inpaint_code(s, d, p, info):
 
 
 INPAINT = Operation(
-    id="inpaint", title="Inpaint (repair) masked area", menu="Combine",
+    id="inpaint", title="Inpaint (repair) masked area", menu="Combine & Draw",
     function="cv2.inpaint", doc_url=DOC_PHOTO,
     summary="Fills the white areas of this mask in an image using the surrounding "
             "pixels. Removes scratches, text or small objects.",
@@ -247,7 +247,7 @@ def _template_code(s, d, p, info):
 
 
 TEMPLATE = Operation(
-    id="template_match", title="Find template (template matching)", menu="Combine",
+    id="template_match", title="Find template (template matching)", menu="Combine & Draw",
     function="cv2.matchTemplate", doc_url=DOC_OBJDETECT, separator=True,
     summary="Slides a small image (the template) over this image and marks the place "
             "where it fits best with a red box.",

@@ -39,6 +39,7 @@ UI_ICONS = [
     "layout-navbar", "help", "info-circle", "keyboard", "puzzle", "plus", "edit", "refresh",
     "folder", "eye", "file-zip", "book", "photo-down", "settings", "clear-all", "check",
     "alert-triangle", "chevron-down", "chevron-up", "files", "file-code", "photo-cog",
+    "search", "arrow-forward-up", "grip-vertical", "arrow-up", "arrow-down", "player-play",
 ]
 
 # Bundled for custom functions (choose with icon="...").

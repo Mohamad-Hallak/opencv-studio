@@ -1,0 +1,18 @@
+{
+  "name": "opencv-studio-editor",
+  "private": true,
+  "description": "Builds opencv_studio/static/editor.bundle.js (CodeMirror 6, MIT licence)",
+  "scripts": {
+    "build": "esbuild editor.js --bundle --minify --format=iife --legal-comments=eof --outfile=../../opencv_studio/static/editor.bundle.js"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6",
+    "@codemirror/lang-python": "^6",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6",
+    "@codemirror/view": "^6",
+    "@lezer/highlight": "^1.2.5",
+    "esbuild": "^0.24"
+  }
+}
