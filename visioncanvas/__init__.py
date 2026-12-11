@@ -1,6 +1,6 @@
 """VisionCanvas: apply OpenCV functions through menus and see the Python code."""
 
-__version__ = "0.6.1"
+__version__ = "0.6.2"
 
 from .operations.base import Choice, Param  # noqa: E402
 from .plugins import custom_operation  # noqa: E402

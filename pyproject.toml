@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "visioncanvas"
-version = "0.6.1"
+version = "0.6.2"
 description = "Apply OpenCV functions through menus in your browser and see the equivalent Python code."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -14,6 +14,9 @@ authors = [{ name = "Mohamad Hallak" }]
 dependencies = ["opencv-python-headless>=4.5", "numpy"]
 keywords = ["opencv", "computer vision", "image processing", "education", "gui"]
 classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Web Environment",
+  "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
   "Topic :: Scientific/Engineering :: Image Processing",
   "Intended Audience :: Education",
@@ -28,9 +31,11 @@ visioncanvas = "visioncanvas.__main__:main"
 
 [project.urls]
 Homepage = "https://github.com/Mohamad-Hallak/visioncanvas"
+Repository = "https://github.com/Mohamad-Hallak/visioncanvas"
+Issues = "https://github.com/Mohamad-Hallak/visioncanvas/issues"
 
-[tool.setuptools]
-packages = ["visioncanvas", "visioncanvas.operations"]
+[tool.setuptools.packages.find]
+include = ["visioncanvas*"]
 
 [tool.setuptools.package-data]
 visioncanvas = ["static/*", "models/*"]

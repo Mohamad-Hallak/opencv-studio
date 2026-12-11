@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/visioncanvas-logo-on-dark.svg">
-    <img alt="VisionCanvas" src="docs/brand/visioncanvas-logo-on-light.svg" width="420">
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Mohamad-Hallak/visioncanvas/HEAD/docs/brand/visioncanvas-logo-on-dark.svg">
+    <img alt="VisionCanvas" src="https://raw.githubusercontent.com/Mohamad-Hallak/visioncanvas/HEAD/docs/brand/visioncanvas-logo-on-light.svg" width="420">
   </picture>
 </p>
 
