@@ -5,6 +5,12 @@
   </picture>
 </p>
 
+## Demo
+
+https://github.com/user-attachments/assets/de68831a-ac89-407a-83ab-af2ce68c4e11
+
+
+
 # VisionCanvas
 
 **Apply OpenCV functions through menus, adjust their parameters, and see the equivalent Python code.**
